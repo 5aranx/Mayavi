@@ -14,6 +14,7 @@ extern const uint16_t kReportMapLen;
 
 void attach(BLEHIDDevice *dev);
 void setConnected(bool connected);
+bool keyboardReady();  // host has subscribed to keyboard input notifications
 
 // ASCII -> HID usage/keycode, US layout. Returns false for untypable bytes.
 bool charUsage(char c, uint8_t &mods, uint16_t &usage);

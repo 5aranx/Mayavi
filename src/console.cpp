@@ -30,6 +30,8 @@ static void printHelp() {
       "  ---- payloads -------------------------------------------------\n"
       "  4 / hid             payload menu\n"
       "  5 / hello           Notepad + Hello test payload\n"
+      "  hello linux         Linux terminal + Hello (Ctrl+Alt+T)\n"
+      "  hello text          type Hello into the focused editor (any OS)\n"
       "  payload begin       enter script mode, finish with END\n"
       "  payload show        print the stored script\n"
       "  payload run         execute the stored script\n"
@@ -209,7 +211,12 @@ void consoleLoop() {
   } else if (cmd == "4" || cmd == "hid") {
     printHidMenu();
   } else if (cmd == "5" || cmd == "hello") {
-    payload::setText(payload::presetHello());
+    if (rest.length() && rest != "linux" && rest != "text" && rest != "windows") {
+      Serial.println("  usage: hello [windows|linux|text]");
+      return;
+    }
+    payload::setText(rest == "linux" ? payload::presetLinux()
+                     : rest == "text" ? payload::presetText() : payload::presetHello());
     doRunPayload();
   } else if (cmd == "profile") {
     if (!rest.length()) {

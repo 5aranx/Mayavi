@@ -1,114 +1,92 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mayavi</title>
-<link rel="stylesheet" href="/style.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101716">
+  <title>Mayavi · Device studio</title>
+  <link rel="stylesheet" href="/style.css">
 </head>
 <body>
+  <aside class="sidebar">
+    <a class="brand" href="#connect" aria-label="Mayavi home"><span class="brand-mark">m<span>·</span></span><span>mayavi<small>DEVICE STUDIO</small></span></a>
+    <div class="nav-label">WORKSPACE</div>
+    <nav aria-label="Main navigation">
+      <button class="tab active" data-tab="connect" aria-current="page"><span class="nav-icon">◎</span> Connection <span class="nav-number">01</span></button>
+      <button class="tab" data-tab="payloads"><span class="nav-icon">⌘</span> Payload studio <span class="nav-number">02</span></button>
+      <button class="tab" data-tab="settings"><span class="nav-icon">⚙</span> Device settings <span class="nav-number">03</span></button>
+    </nav>
+    <div class="sidebar-footer"><span class="device-dot"></span> ESP32-S3 <span class="mono">/ BLE HID</span><p>A small board. A world of inputs.</p></div>
+  </aside>
 
-<header>
-  <h1>Mayavi</h1>
-  <span class="pill" id="statePill">booting…</span>
-</header>
+  <div class="workspace">
+    <header class="topbar"><span>WORKSPACE <span class="slash">/</span> <span id="pageLabel">Connection</span></span><span class="pill" id="statePill" role="status">Connecting…</span></header>
+    <main>
+      <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
+      <section id="tab-connect" class="panel active" aria-labelledby="connectTitle">
+        <div class="page-heading"><div><p class="eyebrow">CONNECT &amp; CONTROL</p><h1 id="connectTitle">Make the connection<span>.</span></h1><p class="subtitle">Choose an identity. Pair your host. Take it from there.</p></div><span class="outline-tag">BLUETOOTH LE</span></div>
+        <div class="metrics">
+          <div class="metric"><span class="metric-label">BLUETOOTH LINK</span><strong id="linkMetric">—</strong><span id="linkHint">Waiting for device status</span></div>
+          <div class="metric"><span class="metric-label">ADVERTISED AS</span><strong id="nameMetric">—</strong><span id="profileMetric">No device information yet</span></div>
+          <div class="metric"><span class="metric-label">DASHBOARD NETWORK</span><strong id="networkMetric">—</strong><span id="networkHint">Waiting for access point</span></div>
+        </div>
+        <div class="connection-layout">
+          <div class="card profiles-card"><div class="card-heading"><div><p class="eyebrow">01 / IDENTITY</p><h2>Pick a device profile</h2></div><span class="tiny-label">11 PROFILES</span></div><p class="card-description">The name and appearance your host sees during discovery.</p><div class="grid" id="profiles"><p class="empty">Loading device profiles…</p></div><p class="hint">Every profile shares the same keyboard, mouse, gamepad and media reports. Tracker names are appearance presets only.</p></div>
+          <div class="connection-side">
+            <div class="card"><div class="card-heading"><div><p class="eyebrow">02 / DISCOVERY</p><h2>Ready to pair?</h2></div><span class="signal-icon" aria-hidden="true">◉</span></div>
+              <label class="stacked-field" for="hostOs">Host operating system<select id="hostOs"><option value="linux">Linux / BlueZ</option><option value="windows">Windows</option><option value="macos">macOS</option></select></label>
+              <label class="stacked-field" for="duration">Discovery window<select id="duration"><option value="10">10 seconds</option><option value="30" selected>30 seconds</option><option value="60">60 seconds</option></select></label>
+              <button id="startBtn" class="full-width" disabled>Start discovery <span aria-hidden="true">↗</span></button>
+              <div class="split-actions"><button id="stopBtn" class="ghost" disabled>Disconnect / stop</button><button id="forgetBtn" class="danger subtle" disabled>Forget bonds</button></div>
+              <p class="hint" id="pairHint">Linux uses standard BLE discovery. Pair from your Bluetooth settings.</p>
+            </div>
+            <div class="card guide"><p class="eyebrow">03 / ON YOUR HOST</p><h2>A few seconds to connect</h2><ol><li>Start discovery above.</li><li>Open Bluetooth settings on the host and pair the advertised device.</li><li>Wait for <b>Ready</b>, then open Payload studio.</li></ol><details id="linuxGuide"><summary>Pair using bluetoothctl</summary><pre>power on
+agent on
+default-agent
+scan on
+pair DEVICE_MAC
+trust DEVICE_MAC
+connect DEVICE_MAC
+scan off</pre><p class="hint">Run <code>bluetoothctl</code> in a terminal first. Replace DEVICE_MAC with the address shown during scanning. Restart discovery if the window expires.</p></details></div>
+          </div>
+        </div>
+        <details class="details-card"><summary>Connection details</summary><dl id="connList"></dl></details>
+      </section>
 
-<nav>
-  <button class="tab active" data-tab="connect">Connect</button>
-  <button class="tab" data-tab="payloads">Payloads</button>
-  <button class="tab" data-tab="settings">Settings</button>
-</nav>
+      <section id="tab-payloads" class="panel" aria-labelledby="payloadTitle">
+        <div class="page-heading"><div><p class="eyebrow">WRITE &amp; RUN</p><h1 id="payloadTitle">A little script. A lot of control<span>.</span></h1><p class="subtitle">Build a sequence of keystrokes for your paired device.</p></div><span class="outline-tag">US KEYBOARD LAYOUT</span></div>
+        <div class="studio-layout">
+          <div class="card editor-card"><div class="editor-heading"><div><span class="file-dot"></span><label for="script">payload.ducky</label></div><span id="scriptSize" class="mono">0 / 4096 bytes</span></div>
+            <textarea id="script" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="editorHint" placeholder="REM Focus a text editor on your host&#10;STRING Hello from Mayavi"></textarea>
+            <div class="editor-footer"><span id="draftState">Stored on device</span><button id="saveBtn" class="ghost" disabled>Save script</button></div>
+            <div class="run-area"><div class="bar"><button id="runBtn" disabled>Run payload <span aria-hidden="true">↗</span></button><button id="stopPayloadBtn" class="danger" disabled>Stop payload</button><span class="meta" id="payloadMeta">Waiting for device</span></div><div class="progress" role="progressbar" aria-label="Payload progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="progBar"></i></div><p class="hint" id="editorHint">A 3-second countdown gives you time to focus the target window. Stop releases all keys.</p></div>
+          </div>
+          <div class="studio-side"><div class="card"><p class="eyebrow">START SOMEWHERE</p><h2>Quick presets</h2><p class="card-description">Load a template, then make it yours.</p>
+            <button id="textBtn" class="preset"><span class="preset-symbol">Aa</span><span><b>Just say hello</b><small>Any OS · type in the focused editor</small></span><span>↗</span></button>
+            <button id="linuxBtn" class="preset"><span class="preset-symbol">&gt;_</span><span><b>Linux terminal</b><small>Open a terminal and print a greeting</small></span><span>↗</span></button>
+            <label class="stacked-field small-field" for="terminalShortcut">Linux terminal shortcut<select id="terminalShortcut"><option value="CTRL ALT t">Ctrl + Alt + T</option><option value="SUPER ENTER">Super + Enter</option><option value="SUPER q">Super + Q</option><option value="none">Already open — no shortcut</option></select></label><p class="hint">Choose the shortcut configured on your Linux desktop. With “Already open”, focus an empty terminal prompt yourself.</p>
+            <button id="helloBtn" class="preset"><span class="preset-symbol">▤</span><span><b>Windows Notepad</b><small>Open Notepad and type a greeting</small></span><span>↗</span></button>
+            <button id="psBtn" class="ghost full-width">Custom PowerShell…</button>
+          </div><div class="card syntax"><p class="eyebrow">THE ESSENTIALS</p><h2>Script reference</h2><dl><dt>STRING</dt><dd>Type the text that follows</dd><dt>DELAY 500</dt><dd>Wait 500 milliseconds</dd><dt>ENTER</dt><dd>Press a named key</dd><dt>CTRL ALT t</dt><dd>Combine modifiers and a key</dd><dt>SUPER</dt><dd>Linux Super / Windows key</dd><dt>REM</dt><dd>Leave a comment</dd></dl><p class="hint">ASCII text, US layout. Desktop shortcuts vary; a focused-editor test works across Linux, Windows and macOS.</p></div></div>
+        </div>
+      </section>
 
-<main>
-
-  <section id="tab-connect" class="panel active">
-    <div class="grid" id="profiles">
-      <p class="empty">loading profiles…</p>
-    </div>
-
-    <div class="bar">
-      <select id="duration">
-        <option value="10">10 s</option>
-        <option value="30" selected>30 s</option>
-        <option value="60">60 s</option>
-      </select>
-      <button id="startBtn">Start discovery</button>
-      <button id="stopBtn" class="danger">Stop</button>
-      <button id="forgetBtn" class="ghost">Forget bonds</button>
-    </div>
-
-    <dl id="connList"></dl>
-
-    <p class="hint">Start discovery, then pair from the target: Windows 10/11
-      shows a Swift Pair toast, macOS and Linux list the device by name.
-      Status turns <b>ready</b> once the link is encrypted and HID reports are
-      accepted.</p>
-  </section>
-
-  <section id="tab-payloads" class="panel">
-    <div class="bar">
-      <button id="helloBtn" class="ghost">Notepad + Hello</button>
-      <button id="psBtn" class="ghost">Custom PowerShell</button>
-    </div>
-
-    <textarea id="script" spellcheck="false" autocapitalize="off"
-      placeholder="STRING Hello from Mayavi"></textarea>
-
-    <div class="bar">
-      <button id="runBtn">Run payload</button>
-      <button id="stopPayloadBtn" class="danger">Stop</button>
-      <div class="progress"><i id="progBar"></i></div>
-      <span class="meta" id="payloadMeta">idle</span>
-      <span class="spacer"></span>
-      <button id="saveBtn" class="ghost">Save</button>
-    </div>
-
-    <p class="hint">
-      <b>STRING</b> text &nbsp;·&nbsp; <b>DELAY</b> ms &nbsp;·&nbsp;
-      <b>ENTER</b> <b>TAB</b> <b>ESC</b> <b>BACKSPACE</b> <b>DELETE</b>
-      <b>SPACE</b> <b>UP</b> <b>DOWN</b> <b>LEFT</b> <b>RIGHT</b> <b>F1</b>–<b>F12</b>
-      &nbsp;·&nbsp; <b>GUI r</b> <b>CTRL SHIFT ESC</b> &nbsp;·&nbsp;
-      <b>REM</b> comment. Scripts are typed into whatever window has focus on the
-      paired host, so keep the target screen visible while it runs.
-    </p>
-  </section>
-
-  <section id="tab-settings" class="panel">
-    <div class="card">
-      <h2>Bluetooth identity</h2>
-      <label class="field"><span>Name</span>
-        <input id="name" maxlength="25" autocapitalize="off" spellcheck="false"></label>
-      <label class="field"><span>Appearance</span>
-        <input id="appearance" class="mono" autocapitalize="off" spellcheck="false"></label>
-      <label class="field"><span>Advertising</span>
-        <select id="mode">
-          <option value="swift">Swift Pair (Microsoft)</option>
-          <option value="beacon">Plain beacon</option>
-        </select></label>
-      <label class="field"><span>Window</span>
-        <select id="window">
-          <option value="10">10 s</option>
-          <option value="30">30 s</option>
-          <option value="60">60 s</option>
-        </select></label>
-      <button id="saveIdentity">Apply</button>
-    </div>
-
-    <div class="card">
-      <h2>Dashboard access point</h2>
-      <label class="field"><span>SSID</span>
-        <input id="apSsid" maxlength="32" autocapitalize="off" spellcheck="false"></label>
-      <label class="field"><span>Password</span>
-        <input id="apPass" maxlength="63" placeholder="empty = open network"
-          autocapitalize="off" spellcheck="false"></label>
-      <button id="saveAp">Save &amp; reboot</button>
-    </div>
-
-    <dl id="infoList"></dl>
-  </section>
-
-</main>
-
-<script src="/app.js"></script>
+      <section id="tab-settings" class="panel" aria-labelledby="settingsTitle">
+        <div class="page-heading"><div><p class="eyebrow">YOUR DEVICE, YOUR WAY</p><h1 id="settingsTitle">Fine-tune the details<span>.</span></h1><p class="subtitle">Bluetooth identity, discovery and dashboard access.</p></div></div>
+        <div class="settings-grid"><div class="card"><p class="eyebrow">BLUETOOTH</p><h2>Device identity</h2><p class="card-description">Changes apply to your next discovery session.</p>
+          <label class="stacked-field" for="name">Advertised name<input id="name" maxlength="25" autocapitalize="off" spellcheck="false"></label>
+          <label class="stacked-field" for="appearance">Appearance code<input id="appearance" class="mono" placeholder="0x03C1" maxlength="6" autocapitalize="off" spellcheck="false"></label>
+          <label class="stacked-field" for="mode">Advertising mode<select id="mode"><option value="swift">Swift Pair · Windows</option><option value="beacon">Standard BLE · Linux / macOS / Windows</option></select></label>
+          <label class="stacked-field" for="window">Default discovery window<select id="window"><option value="10">10 seconds</option><option value="30">30 seconds</option><option value="60">60 seconds</option></select></label><button id="saveIdentity" disabled>Apply identity</button>
+        </div><div class="card"><p class="eyebrow">WI-FI</p><h2>Dashboard access point</h2><p class="card-description">Connect your browser to this network to control Mayavi.</p>
+          <label class="stacked-field" for="apSsid">Network name<input id="apSsid" maxlength="32" autocapitalize="off" spellcheck="false"></label>
+          <label class="stacked-field" for="apPass">Network password<input id="apPass" type="password" maxlength="63" autocomplete="new-password" placeholder="Leave empty for an open network" autocapitalize="off" spellcheck="false"></label><p class="hint">Use 8–63 ASCII characters, or leave empty. Saving restarts the board; reconnect to the new network afterward.</p><button id="saveAp" disabled>Save network &amp; reboot</button>
+          <div class="device-info"><h3>On the board</h3><dl id="infoList"></dl></div>
+        </div></div>
+      </section>
+      <footer class="page-footer"><span>MAYAVI <span class="dim">/</span> DEVICE STUDIO</span><span>Local network. Direct control.</span></footer>
+    </main>
+  </div>
+  <script src="/app.js"></script>
 </body>
 </html>

@@ -25,7 +25,7 @@ void forgetBonds();
 
 bool advertising();
 bool connected();
-bool ready();          // encrypted link, reports are delivered
+bool ready();          // encrypted link and host subscribed to keyboard reports
 int bonds();
 uint32_t secondsLeft();  // 0 when the window is open-ended
 

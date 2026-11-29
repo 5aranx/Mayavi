@@ -11,7 +11,7 @@ void begin();  // load the stored script
 const String &text();
 bool setText(const String &script);
 
-// Requires a connected host. `countdownMs` gives the operator time to look at
+// Requires an encrypted host subscribed to keyboard reports. `countdownMs` gives time to look at
 // the target screen before the first keystroke.
 bool start(uint32_t countdownMs = 0);
 void stop();
@@ -26,6 +26,8 @@ int currentStep();
 String error();
 
 String presetHello();
+String presetText();
+String presetLinux();
 String presetPowerShell(const String &command);
 
 }  // namespace payload

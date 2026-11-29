@@ -45,6 +45,62 @@ index.html" page. If the port is ambiguous, pin it:
 
 Everything is also available over serial at 115200 baud.
 
+### Dashboard 1.1
+
+The dashboard has a responsive connection workspace, live device status,
+profile cards, a script editor with byte counts and unsaved-change tracking,
+and separate Bluetooth and Wi-Fi settings. Errors appear above every tab.
+Controls disable when the board is offline; scripts require an encrypted
+connection and a host subscribed to keyboard reports. The UI uses local assets
+only, without a CDN or internet connection.
+
+Flash **both firmware and LittleFS** when upgrading. Version 1.1 fixes malformed
+JSON in the status and settings endpoints; replacing the dashboard alone does
+not fix older firmware.
+
+### Linux hosts
+
+1. Select **Wireless Keyboard**, choose **Linux / BlueZ**, and start discovery.
+   This selects standard BLE advertising. The scan response includes the HID
+   service UUID so hosts can identify the device as an input peripheral.
+2. Pair from your Linux Bluetooth settings. Alternatively, run `bluetoothctl`
+   and enter the following, replacing `DEVICE_MAC` with the scanned address:
+
+   ```text
+   power on
+   agent on
+   default-agent
+   scan on
+   pair DEVICE_MAC
+   trust DEVICE_MAC
+   connect DEVICE_MAC
+   scan off
+   ```
+
+3. Wait for **Ready**, then open **Payload studio**. Start with **Just say
+   hello** and focus an empty text editor on the paired Linux host.
+4. For **Linux terminal**, select the shortcut configured in your desktop:
+   `Ctrl+Alt+T`, `Super+Enter`, or `Super+Q`. These are selectable examples,
+   not universal Linux defaults. You can also choose **Already open** and
+   focus an empty terminal prompt yourself. Then load the preset; it runs
+   `printf 'Hello from Mayavi\n'` in that terminal. Edit the script directly
+   for other shortcuts or slower terminal startup.
+
+Linux support uses ordinary BLE HID reports, so no X11-only input utility is
+required. The host needs working Bluetooth/BlueZ and HID support. Text uses
+the **US keyboard layout and ASCII**; non-US layouts and Unicode text are not
+translated. Windows Notepad and PowerShell presets remain available separately.
+
+If discovery expires, start it again. If an old pairing fails after an update,
+forget the bond in Mayavi and remove the device from the host, then re-pair.
+The in-dashboard Linux guide includes the same pairing commands. See the
+[BlueZ bluetoothctl reference](https://github.com/bluez/bluez/blob/master/doc/bluetoothctl.rst)
+and [Bluetooth assigned service numbers](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/Assigned_Numbers/out/en/index-en.html).
+
+The Linux workflow and readiness logic have automated coverage. Physical Linux
+pairing and typing still need verification on a flashed board; host tests are
+not a substitute for that check.
+
 ## Profiles
 
 | id | appearance | advertised as |
@@ -80,6 +136,8 @@ mode swift|beacon   Swift Pair or plain advertisement
 forget              clear stored Bluetooth bonds
 4 / hid             payload menu
 5 / hello           Notepad + Hello test payload
+hello linux         Linux terminal + Hello (requires Ctrl+Alt+T)
+hello text          type Hello in the focused editor (any OS)
 payload begin       enter a script, finish with END
 payload show        print the stored script
 payload run         execute it
@@ -136,6 +194,31 @@ data/             dashboard (index.html, app.js, style.css)
 - Two USB ports: the serial console is on the **native** USB port (CDC). The
   CH343 bridge port works for flashing but only carries the ROM bootloader
   output, not the CLI.
+
+## Development checks
+
+The dashboard ships as plain HTML/CSS/JavaScript. Node dependencies are used
+only for development tests and are not copied to the board.
+
+```sh
+npm install
+npm test
+node --check data/app.js
+pio run -e mayavi
+pio run -e mayavi -t buildfs
+```
+
+`npm test` requires a current Node.js version supported by jsdom, Python 3 and
+`g++`. It exercises the dashboard against a simulated device, including Linux
+shortcuts, pairing readiness, run/stop, offline recovery, input validation and
+draft preservation. The Python checks compile the actual C++ API serializer
+functions with host stubs and parse their responses, covering open/protected
+networks, escaped text, presets and HID readiness combinations.
+
+Before releasing to hardware, check desktop and phone layouts, flash both
+images, pair a Linux host, run the focused-editor and terminal greetings, and
+confirm Stop releases the keys. Automated DOM tests do not check rendered
+layout or Bluetooth radio behavior.
 
 ---
 

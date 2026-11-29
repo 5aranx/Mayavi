@@ -1,7 +1,7 @@
 // Mayavi -- shared configuration.
 #pragma once
 
-#define MAYAVI_VERSION "1.0.0"
+#define MAYAVI_VERSION "1.1.0"
 #define MAYAVI_HOSTNAME "mayavi"
 
 // Access point identity. The full SSID is "Mayavi-XXXX", where XXXX comes

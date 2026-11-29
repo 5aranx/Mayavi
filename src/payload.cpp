@@ -180,7 +180,7 @@ static void finish(State st, const char *why = nullptr) {
 void begin() {
   s_prefs.begin(NVS_NAMESPACE, false);
   s_text = s_prefs.isKey("script") ? s_prefs.getString("script") : String();
-  if (s_text.isEmpty()) s_text = presetHello();
+  if (s_text.isEmpty()) s_text = presetText();
 }
 
 const String &text() { return s_text; }
@@ -194,8 +194,8 @@ bool setText(const String &script) {
 
 bool start(uint32_t countdownMs) {
   if (active()) return false;
-  if (!emul::connected()) {
-    s_error = "no Bluetooth host connected";
+  if (!emul::ready()) {
+    s_error = "Bluetooth keyboard is not ready; finish pairing first";
     s_state = ERROR;
     return false;
   }
@@ -228,6 +228,10 @@ void stop() {
 bool active() { return s_state == COUNTDOWN || s_state == RUNNING; }
 
 void loop() {
+  if (active() && !emul::ready()) {
+    finish(ABORTED, "Bluetooth keyboard disconnected or not ready");
+    return;
+  }
   if (s_state == COUNTDOWN) {
     if ((int32_t)(millis() - s_countdownAt) >= 0) {
       s_state = RUNNING;
@@ -315,6 +319,21 @@ String presetHello() {
          "ENTER\n"
          "DELAY 1200\n"
          "STRING Hello from Mayavi\n";
+}
+
+String presetText() {
+  return "REM Focus an empty text editor on the paired host before running\n"
+         "DELAY 500\n"
+         "STRING Hello from Mayavi\n";
+}
+
+String presetLinux() {
+  return "REM Linux: requires Ctrl+Alt+T to open your terminal\n"
+         "DELAY 500\n"
+         "CTRL ALT t\n"
+         "DELAY 1500\n"
+         "STRING printf 'Hello from Mayavi\\n'\n"
+         "ENTER\n";
 }
 
 String presetPowerShell(const String &command) {

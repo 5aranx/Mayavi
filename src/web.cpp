@@ -78,7 +78,7 @@ static void handleStatus() {
   j += "\",\"ip\":\"";  j += WiFi.softAPIP().toString();
   j += "\",\"ssid\":\""; j += jsonEscape(c.apSsid);
   j += "\",\"open\":"; j += (c.apPass[0] ? "false" : "true");
-  j += "\",\"uptime\":"; j += String((uint32_t)(millis() / 1000));
+  j += ",\"uptime\":"; j += String((uint32_t)(millis() / 1000));
   j += ",\"heap\":";     j += String((uint32_t)ESP.getFreeHeap());
 
   j += ",\"ble\":{";
@@ -248,11 +248,17 @@ static void handlePayloadGet() {
   j += "{\"text\":\""; j += jsonEscape(payload::text());
   j += "\",\"state\":\""; j += payload::state();
   j += "\",\"presets\":{\"hello\":\""; j += jsonEscape(payload::presetHello());
+  j += "\",\"text\":\""; j += jsonEscape(payload::presetText());
+  j += "\",\"linux\":\""; j += jsonEscape(payload::presetLinux());
   j += "\"}}";
   server.send(200, "application/json", j);
 }
 
 static void handlePayloadSave() {
+  if (payload::active()) {
+    sendError(409, "stop the current payload before saving");
+    return;
+  }
   if (!server.hasArg("text")) {
     sendError(400, "missing text");
     return;
@@ -265,6 +271,10 @@ static void handlePayloadSave() {
 }
 
 static void handlePayloadRun() {
+  if (payload::active()) {
+    sendError(409, "payload already running");
+    return;
+  }
   if (server.hasArg("text") && !payload::setText(arg("text"))) {
     sendError(413, "script too large");
     return;
@@ -299,7 +309,7 @@ static void handleSettingsGet() {
   j += "{\"ssid\":\"";  j += jsonEscape(c.apSsid);
   j += "\",\"password\":\""; j += jsonEscape(c.apPass);
   j += "\",\"open\":"; j += (c.apPass[0] ? "false" : "true");
-  j += "\",\"name\":\""; j += jsonEscape(c.bleName);
+  j += ",\"name\":\""; j += jsonEscape(c.bleName);
   j += "\",\"appearance\":\"0x";
   char hex[8];
   snprintf(hex, sizeof(hex), "%04X", c.appearance);
@@ -313,6 +323,36 @@ static void handleSettingsGet() {
 static void handleSettingsPost() {
   Settings &c = settings::get();
   bool restart = false;
+
+  // Validate the whole request before changing persisted settings.
+  if (server.hasArg("ssid")) {
+    String ssid = arg("ssid");
+    ssid.trim();
+    if (!ssid.length() || ssid.length() > 32) {
+      sendError(400, "SSID must be 1..32 bytes");
+      return;
+    }
+  }
+  if (server.hasArg("password")) {
+    const String pass = arg("password");
+    if (pass.length() && (pass.length() < 8 || pass.length() > 63)) {
+      sendError(400, "password must be empty or 8..63 ASCII characters");
+      return;
+    }
+    for (size_t i = 0; i < pass.length(); i++) {
+      if ((uint8_t)pass[i] < 0x20 || (uint8_t)pass[i] > 0x7e) {
+        sendError(400, "password must contain ASCII characters only");
+        return;
+      }
+    }
+  }
+  if (server.hasArg("window")) {
+    const long v = arg("window").toInt();
+    if (v < DISCOVERY_MIN_SEC || v > DISCOVERY_MAX_SEC) {
+      sendError(400, "discovery window must be 5..60 seconds");
+      return;
+    }
+  }
 
   if (server.hasArg("ssid")) {
     String ssid = arg("ssid");

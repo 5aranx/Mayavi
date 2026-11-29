@@ -3,6 +3,7 @@
 .vscode/
 *.bin
 *.elf
+node_modules/
 
 # Previous firmware kept locally, not part of this project
 legacy-sentinel/

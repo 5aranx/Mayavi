@@ -1,258 +1,316 @@
 'use strict';
 
-const $ = (s) => document.querySelector(s);
-const esc = (s) => String(s).replace(/[&<>"']/g,
+const $ = (selector) => document.querySelector(selector);
+const esc = (value) => String(value).replace(/[&<>"']/g,
   (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const bytes = (value) => new TextEncoder().encode(value).length;
+let status = null;
+let online = false;
+let pending = false;
+let profilesLoaded = false;
+let identityLoaded = false;
+let scriptLoaded = false;
+let identityDirty = false;
+let networkDirty = false;
+let scriptDirty = false;
+let savedScript = '';
+let identity = null;
+let presets = {};
+let refreshTask = null;
+let rebooting = false;
+let requestQueue = Promise.resolve();
 
-// ---------------------------------------------------------------- helpers
-async function getJson(url) {
-  const r = await fetch(url, { cache: 'no-store' });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
-  return j;
+function notice(message, bad = false) {
+  const el = $('#notice');
+  el.textContent = message;
+  el.classList.toggle('bad', bad);
+  el.hidden = false;
 }
 
-async function post(url, data) {
-  const body = new URLSearchParams(data || {});
-  const r = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body,
+function request(url, data) {
+  const task = requestQueue.then(() => fetchRequest(url, data));
+  requestQueue = task.catch(() => {});
+  return task;
+}
+
+async function fetchRequest(url, data) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 6000);
+  try {
+    const response = await fetch(url, {
+      cache: 'no-store', signal: controller.signal,
+      ...(data === undefined ? {} : {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams(data),
+      }),
+    });
+    let result;
+    try { result = await response.json(); }
+    catch (_) { throw new Error('The device returned an invalid response. Update both firmware and dashboard.'); }
+    if (!response.ok) throw new Error(result.error || `Device error (${response.status})`);
+    return result;
+  } catch (error) {
+    if (error.name === 'AbortError') throw new Error('Device timed out. Check the connection and device status before trying again.');
+    throw error;
+  } finally { clearTimeout(timer); }
+}
+const post = (url, data = {}) => request(url, data);
+
+function controls() {
+  const b = status?.ble;
+  const active = ['running', 'countdown'].includes(status?.payload.state);
+  const unavailable = !online || pending;
+  $('#startBtn').disabled = unavailable || !b || b.connected || b.advertising;
+  $('#stopBtn').disabled = unavailable || !b || (!b.connected && !b.advertising);
+  $('#forgetBtn').disabled = unavailable || !b || b.bonds === 0;
+  $('#runBtn').disabled = unavailable || !scriptLoaded || !b?.ready || active || !$('#script').value.trim() || bytes($('#script').value) > 4096;
+  $('#stopPayloadBtn').disabled = unavailable || !active;
+  $('#saveBtn').disabled = unavailable || !scriptLoaded || active || bytes($('#script').value) > 4096;
+  $('#saveIdentity').disabled = unavailable || !identityLoaded || b?.connected || b?.advertising;
+  $('#saveAp').disabled = unavailable || !identityLoaded || active;
+  document.querySelectorAll('.profile').forEach((button) => {
+    button.disabled = unavailable || b?.connected || b?.advertising;
   });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
-  return j;
+  ['textBtn', 'linuxBtn', 'helloBtn'].forEach((id) => { $('#' + id).disabled = !scriptLoaded; });
 }
 
-function flash(el, msg, bad) {
-  el.textContent = msg;
-  el.classList.toggle('bad', !!bad);
-  clearTimeout(el._t);
-  el._t = setTimeout(() => { el.textContent = ''; el.classList.remove('bad'); }, 4000);
+async function action(task, message) {
+  if (pending) return;
+  pending = true;
+  controls();
+  try {
+    // Let an outstanding status request finish before a command reaches the ESP.
+    if (refreshTask) await refreshTask;
+    await task();
+    if (message) notice(message);
+    if (!rebooting) await refresh();
+  } catch (error) { notice(error.message, true); }
+  finally { pending = false; if (!rebooting) controls(); }
 }
 
-// ---------------------------------------------------------------- tabs
-document.querySelectorAll('.tab').forEach((btn) => {
-  btn.onclick = () => {
-    document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b === btn));
-    document.querySelectorAll('.panel').forEach((p) =>
-      p.classList.toggle('active', p.id === 'tab-' + btn.dataset.tab));
-  };
+function selectTab(tab) {
+  if (!['connect', 'payloads', 'settings'].includes(tab)) tab = 'connect';
+  document.querySelectorAll('.tab').forEach((button) => {
+    const selected = button.dataset.tab === tab;
+    button.classList.toggle('active', selected);
+    if (selected) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+  });
+  document.querySelectorAll('.panel').forEach((panel) => panel.classList.toggle('active', panel.id === 'tab-' + tab));
+  $('#pageLabel').textContent = { connect: 'Connection', payloads: 'Payload studio', settings: 'Device settings' }[tab];
+}
+document.querySelectorAll('.tab').forEach((button) => {
+  button.onclick = () => { location.hash = button.dataset.tab; selectTab(button.dataset.tab); };
+});
+window.addEventListener('hashchange', () => selectTab(location.hash.slice(1)));
+selectTab(location.hash.slice(1));
+
+const icons = {
+  keyboard: '<rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 9h1m4 0h1m4 0h1M6 13h1m4 0h1m4 0h1M7 16h10"/>',
+  mouse: '<rect x="6" y="2" width="12" height="20" rx="6"/><path d="M12 2v8M6 10h12"/>',
+  gamepad: '<path d="M7 7h10c3 0 6 12 3 13-2 1-4-4-5-4H9c-1 0-3 5-5 4C1 19 4 7 7 7Z"/><path d="M7 10v5m-2-2h4m7-2h.1m2 3h.1"/>',
+  tracker: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="m18 5 3-3M3 22l3-3"/>',
+  sensor: '<path d="M2 12h5l3-8 4 16 3-8h5"/>',
+  tv: '<rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 22h8m-4-4v4"/>',
+  pen: '<path d="m5 15 11-11 4 4L9 19l-6 2 2-6Zm9-9 4 4"/>',
+};
+async function loadProfiles() {
+  const data = await request('/api/profiles');
+  $('#profiles').innerHTML = data.profiles.map((profile) => {
+    const icon = profile.id.includes('tv') ? 'tv' : profile.id === 'pen' ? 'pen' : profile.hint;
+    return `<button class="profile ${profile.id === data.current ? 'on' : ''}" data-id="${esc(profile.id)}" aria-pressed="${profile.id === data.current}"><span class="profile-icon" aria-hidden="true"><svg viewBox="0 0 24 24">${icons[icon] || icons.keyboard}</svg></span><b>${esc(profile.label)}</b><small>${esc(profile.appearance)}</small></button>`;
+  }).join('');
+  document.querySelectorAll('.profile').forEach((button) => {
+    button.onclick = () => action(async () => {
+      await post('/api/emul/profile', { id: button.dataset.id });
+      await loadProfiles();
+      await loadIdentity();
+    }, 'Profile selected. Start discovery to pair your host.');
+  });
+  profilesLoaded = true;
+  controls();
+}
+
+function row(key, value) { return `<dt>${esc(key)}</dt><dd>${value}</dd>`; }
+function setOffline(message) {
+  online = false;
+  $('#statePill').textContent = 'Offline';
+  $('#statePill').className = 'pill bad';
+  $('#linkMetric').textContent = 'Device offline';
+  $('#linkHint').textContent = 'Reconnect to the Mayavi Wi-Fi network';
+  $('#payloadMeta').textContent = 'Status unavailable';
+  $('#payloadMeta').className = 'meta bad';
+  controls();
+  if (message) notice(message, true);
+}
+function refresh() {
+  if (refreshTask) return refreshTask;
+  refreshTask = (async () => {
+    try {
+      const s = await request('/api/status');
+      if (!s.ble || !s.payload || typeof s.ble.ready !== 'boolean') throw new Error('Device status is incomplete. Update both firmware and dashboard.');
+      status = s;
+      online = true;
+      const b = s.ble;
+      const p = s.payload;
+      const [label, style] = { ready: ['Ready', 'ok'], connected: ['Pairing', 'warn'], advertising: ['Discoverable', 'warn'], idle: ['Standby', ''] }[b.state] || ['Unknown', 'warn'];
+      $('#statePill').textContent = label;
+      $('#statePill').className = 'pill ' + style;
+      $('#linkMetric').textContent = b.ready ? 'Ready for input' : label;
+      $('#linkHint').textContent = b.advertising ? `${b.left}s left to pair` : b.ready ? 'Encrypted Bluetooth connection' : b.connected ? 'Waiting for an encrypted HID connection' : 'Start discovery to connect a host';
+      $('#nameMetric').textContent = b.name;
+      $('#profileMetric').textContent = `${b.profile} · ${b.bonds} saved ${b.bonds === 1 ? 'bond' : 'bonds'}`;
+      $('#networkMetric').textContent = s.ssid;
+      $('#networkHint').textContent = `${s.ip} · ${s.open ? 'Open network' : 'Password protected'}`;
+      $('#connList').innerHTML = row('Link', esc(label)) + row('Profile', esc(b.profile)) + row('Name', esc(b.name)) + row('Appearance', esc(b.appearance)) + row('Advertising', b.mode === 'swift' ? 'Swift Pair' : 'Standard BLE') + row('Saved bonds', esc(b.bonds)) + row('Access point', esc(s.ssid));
+      $('#infoList').innerHTML = row('Firmware', esc(s.version)) + row('Chip', esc(s.chip)) + row('Address', esc(s.ip)) + row('Uptime', `${Math.floor(s.uptime / 60)}m ${s.uptime % 60}s`) + row('Free memory', `${Math.round(s.heap / 1024)} KB`);
+      const progress = Math.max(0, Math.min(100, Number(p.progress) || 0));
+      $('#progBar').style.width = progress + '%';
+      $('.progress').setAttribute('aria-valuenow', progress);
+      $('#progBar').classList.toggle('hot', ['countdown', 'running'].includes(p.state));
+      $('#payloadMeta').classList.toggle('bad', p.state === 'error' || !!p.error);
+      $('#payloadMeta').textContent = p.error || (p.state === 'countdown' ? `Starting in ${p.countdown}s…` : p.state === 'running' ? `Typing · ${progress}%` : p.state === 'done' ? 'Complete · 100%' : p.state === 'aborted' ? 'Stopped · keys released' : b.ready ? 'Ready to run' : 'Pair a host to run');
+      document.querySelectorAll('.profile').forEach((button) => {
+        button.classList.toggle('on', button.dataset.id === b.profile);
+        button.setAttribute('aria-pressed', String(button.dataset.id === b.profile));
+      });
+      controls();
+    } catch (error) { setOffline(error.message); }
+  })().finally(() => { refreshTask = null; });
+  return refreshTask;
+}
+
+function hostHint() {
+  const linux = $('#hostOs').value === 'linux';
+  $('#linuxGuide').hidden = !linux;
+  $('#pairHint').textContent = $('#hostOs').value === 'windows'
+    ? 'Start discovery enables Swift Pair. Pair from Windows Bluetooth settings or the Swift Pair prompt.'
+    : 'Start discovery enables standard BLE. Pair the advertised name from your host’s Bluetooth settings.';
+}
+hostHint();
+$('#hostOs').onchange = hostHint;
+$('#startBtn').onclick = () => action(async () => {
+  await post('/api/emul/mode', { mode: $('#hostOs').value === 'windows' ? 'swift' : 'beacon' });
+  await post('/api/emul/start', { duration: $('#duration').value });
+  await loadIdentity();
+}, 'Discovery started. Pair Mayavi from the host’s Bluetooth settings.');
+$('#stopBtn').onclick = () => action(async () => {
+  await post('/api/payload/stop');
+  await post('/api/emul/stop');
+}, 'Discovery stopped; connected host will be disconnected.');
+$('#forgetBtn').onclick = () => {
+  if (confirm('Forget all saved Bluetooth bonds? You will need to remove the device on your host and pair again.')) action(() => post('/api/emul/forget'), 'Stored bonds cleared. Remove the device on your host before pairing again.');
+};
+
+function scriptChanged() {
+  scriptDirty = $('#script').value !== savedScript;
+  const length = bytes($('#script').value);
+  $('#scriptSize').textContent = `${length} / 4096 bytes`;
+  $('#draftState').textContent = length > 4096 ? 'Script exceeds the device limit' : scriptDirty ? 'Unsaved changes' : 'Stored on device';
+  controls();
+}
+$('#script').oninput = scriptChanged;
+async function loadScript() {
+  const data = await request('/api/payload');
+  presets = data.presets;
+  if (!scriptDirty) { savedScript = data.text; $('#script').value = data.text; }
+  scriptLoaded = true;
+  scriptChanged();
+}
+function usePreset(text) {
+  if (!text) { notice('This preset needs Mayavi 1.1.0 firmware. Flash both firmware and dashboard.', true); return; }
+  if (scriptDirty && !confirm('Replace the unsaved script with this preset?')) return;
+  $('#script').value = text;
+  scriptChanged();
+  notice('Preset loaded. Review it and focus the target window before running.');
+}
+$('#textBtn').onclick = () => usePreset(presets.text);
+$('#helloBtn').onclick = () => usePreset(presets.hello);
+$('#linuxBtn').onclick = () => {
+  if (!presets.linux) { usePreset(null); return; }
+  const shortcut = $('#terminalShortcut').value;
+  const script = presets.linux.replace('REM Linux: requires Ctrl+Alt+T to open your terminal', shortcut === 'none' ? 'REM Linux: focus an empty terminal prompt before running' : `REM Linux: configure ${shortcut} to open your terminal`).replace('CTRL ALT t\n', shortcut === 'none' ? '' : shortcut + '\n');
+  usePreset(script);
+};
+$('#psBtn').onclick = () => {
+  const command = prompt('PowerShell command to type on your Windows host', 'Start-Process calc');
+  if (command === null) return;
+  if (/[\r\n]/.test(command)) { notice('Enter a single-line command.', true); return; }
+  usePreset(`REM Custom PowerShell\nDELAY 500\nGUI r\nDELAY 900\nSTRING powershell\nENTER\nDELAY 1500\nSTRING ${command}\nENTER\n`);
+};
+$('#saveBtn').onclick = () => action(async () => {
+  const text = $('#script').value;
+  await post('/api/payload', { text });
+  savedScript = text;
+  scriptChanged();
+}, 'Script saved on the device.');
+$('#runBtn').onclick = () => action(async () => {
+  const text = $('#script').value;
+  await post('/api/payload/run', { text, countdown: 3000 });
+  savedScript = text;
+  scriptChanged();
+}, 'Payload queued. Focus the target window now.');
+$('#stopPayloadBtn').onclick = () => action(() => post('/api/payload/stop'), 'Payload stopped and keys released.');
+
+['name', 'appearance', 'mode', 'window'].forEach((id) => $('#' + id).addEventListener('input', () => { identityDirty = true; }));
+['apSsid', 'apPass'].forEach((id) => $('#' + id).addEventListener('input', () => { networkDirty = true; }));
+function setWindow(value) {
+  const select = $('#window');
+  if (![...select.options].some((option) => Number(option.value) === value)) select.add(new Option(`${value} seconds`, String(value)));
+  select.value = String(value);
+}
+async function loadIdentity() {
+  const s = await request('/api/settings');
+  identity = s;
+  if (!identityDirty) {
+    $('#name').value = s.name;
+    $('#appearance').value = s.appearance;
+    $('#mode').value = s.mode;
+    setWindow(s.window);
+  }
+  if (!networkDirty) { $('#apSsid').value = s.ssid; $('#apPass').value = s.password; }
+  identityLoaded = true;
+  controls();
+}
+$('#saveIdentity').onclick = () => action(async () => {
+  const name = $('#name').value.trim();
+  const appearance = $('#appearance').value.trim();
+  if (!name || bytes(name) > 25) throw new Error('Bluetooth name must be 1–25 bytes.');
+  if (!/^(0x)?[\da-f]{1,4}$/i.test(appearance)) throw new Error('Appearance must be a hex code from 0x0000 to 0xFFFF.');
+  await post('/api/emul/name', { name });
+  if (parseInt(appearance, 16) !== parseInt(identity.appearance, 16)) await post('/api/emul/appearance', { appearance });
+  await post('/api/emul/mode', { mode: $('#mode').value });
+  await post('/api/emul/duration', { seconds: $('#window').value });
+  identityDirty = false;
+  await loadProfiles();
+  await loadIdentity();
+}, 'Bluetooth identity applied.');
+$('#saveAp').onclick = () => action(async () => {
+  const ssid = $('#apSsid').value.trim();
+  const password = $('#apPass').value;
+  if (!ssid || bytes(ssid) > 32) throw new Error('Network name must be 1–32 bytes.');
+  if (password && (!/^[\x20-\x7e]{8,63}$/.test(password))) throw new Error('Password must be 8–63 ASCII characters, or empty.');
+  if (!confirm(`Save network “${ssid}” and reboot? You will need to reconnect to its Wi-Fi network.`)) return;
+  await post('/api/settings', { ssid, password });
+  rebooting = true;
+  document.body.innerHTML = `<main class="centered"><p class="eyebrow">NETWORK UPDATED</p><h1>See you on the other side<span>.</span></h1><p>Mayavi is restarting. Connect to <b>${esc(ssid)}</b>, then return to the dashboard.</p><a href="http://192.168.4.1">Open dashboard →</a></main>`;
 });
 
-// ---------------------------------------------------------------- profiles
-async function loadProfiles() {
-  try {
-    const d = await getJson('/api/profiles');
-    $('#profiles').innerHTML = d.profiles.map((p) => `
-      <button class="profile ${p.id === d.current ? 'on' : ''}" data-id="${esc(p.id)}">
-        <b>${esc(p.label)}</b>
-        <span>${esc(p.appearance)}</span>
-      </button>`).join('');
-
-    document.querySelectorAll('.profile').forEach((b) => {
-      b.onclick = async () => {
-        try {
-          await post('/api/emul/profile', { id: b.dataset.id });
-          await loadProfiles();
-          await refresh();
-          await loadIdentity();
-        } catch (e) { flash($('#payloadMeta'), e.message, true); }
-      };
-    });
-  } catch (e) {
-    $('#profiles').innerHTML = `<p class="empty">${esc(e.message)}</p>`;
-  }
-}
-
-// ---------------------------------------------------------------- status
-function setPill(ble) {
-  const pill = $('#statePill');
-  const map = {
-    ready:       ['ready', 'ok'],
-    connected:   ['connected', 'warn'],
-    advertising: ['advertising', 'warn'],
-    idle:        ['idle', ''],
-  };
-  const [text, cls] = map[ble.state] || [ble.state, ''];
-  pill.textContent = text;
-  pill.className = 'pill ' + cls;
-}
-
-function row(k, v) {
-  return `<dt>${esc(k)}</dt><dd>${v}</dd>`;
-}
-
-async function refresh() {
-  let s;
-  try {
-    s = await getJson('/api/status');
-  } catch (_) {
-    $('#statePill').textContent = 'offline';
-    $('#statePill').className = 'pill bad';
-    return;
-  }
-
-  const b = s.ble;
-  const p = s.payload;
-  setPill(b);
-
-  const stateTxt = b.ready ? '<b class="good">HID ready</b>'
-    : b.connected ? 'connected, securing…'
-    : b.advertising ? `advertising · ${b.left}s left`
-    : 'not advertising';
-
-  $('#connList').innerHTML =
-    row('link', stateTxt) +
-    row('profile', esc(b.profile)) +
-    row('name', esc(b.name)) +
-    row('appearance', esc(b.appearance)) +
-    row('mode', b.mode === 'swift' ? 'Swift Pair' : 'beacon') +
-    row('bonds', b.bonds) +
-    row('access point', `${esc(s.ssid)}${s.open ? ' · <b class="warn">open</b>' : ''} · <span class="mono">${esc(s.ip)}</span>`);
-
-  $('#infoList').innerHTML =
-    row('version', esc(s.version)) +
-    row('chip', esc(s.chip)) +
-    row('ip', esc(s.ip)) +
-    row('uptime', `${s.uptime} s`) +
-    row('free heap', `${Math.round(s.heap / 1024)} KB`);
-
-  // ---- payload status
-  const bar = $('#progBar');
-  bar.style.width = p.progress + '%';
-
-  if (p.state === 'countdown') {
-    $('#payloadMeta').textContent = `starting in ${p.countdown}s…`;
-    bar.classList.add('hot');
-  } else if (p.state === 'running') {
-    $('#payloadMeta').textContent = `typing · ${p.progress}% (${p.current}/${p.steps})`;
-    bar.classList.add('hot');
-  } else if (p.state === 'error') {
-    $('#payloadMeta').textContent = p.error || 'error';
-    bar.classList.remove('hot');
-  } else {
-    $('#payloadMeta').textContent = p.state;
-    bar.classList.remove('hot');
-  }
-
-  const busy = p.state === 'running' || p.state === 'countdown';
-  $('#runBtn').disabled = busy || !b.connected;
-  $('#stopPayloadBtn').disabled = !busy;
-
-  $('#startBtn').disabled = b.connected || b.advertising;
-  $('#stopBtn').disabled = !b.connected && !b.advertising;
-  $('#forgetBtn').disabled = b.bonds === 0;
-}
-
-// ---------------------------------------------------------------- controls
-$('#startBtn').onclick = async () => {
-  try {
-    await post('/api/emul/start', { duration: $('#duration').value });
+// One status request at a time; recover initialization after an interrupted boot.
+async function poll() {
+  if (rebooting) return;
+  if (!pending) {
     await refresh();
-  } catch (e) { flash($('#payloadMeta'), e.message, true); }
-};
-
-$('#stopBtn').onclick = async () => {
-  try { await post('/api/emul/stop'); await refresh(); }
-  catch (e) { flash($('#payloadMeta'), e.message, true); }
-};
-
-$('#forgetBtn').onclick = async () => {
-  if (!confirm('Clear every stored Bluetooth bond? The host will have to pair again.')) return;
-  try { await post('/api/emul/forget'); await refresh(); }
-  catch (e) { flash($('#payloadMeta'), e.message, true); }
-};
-
-// ---------------------------------------------------------------- payload
-async function loadScript() {
-  try {
-    const d = await getJson('/api/payload');
-    $('#script').value = d.text;
-  } catch (_) { /* keep whatever is there */ }
+    if (online && !pending) {
+      try {
+        if (!profilesLoaded) await loadProfiles();
+        if (!scriptLoaded) await loadScript();
+        if (!identityLoaded) await loadIdentity();
+      } catch (error) { notice(error.message, true); }
+    }
+  }
+  if (!rebooting) setTimeout(poll, document.hidden ? 3000 : 1000);
 }
-
-$('#runBtn').onclick = async () => {
-  try {
-    await post('/api/payload/run', { text: $('#script').value, countdown: 3000 });
-    await refresh();
-  } catch (e) { flash($('#payloadMeta'), e.message, true); }
-};
-
-$('#stopPayloadBtn').onclick = async () => {
-  try { await post('/api/payload/stop'); await refresh(); }
-  catch (e) { flash($('#payloadMeta'), e.message, true); }
-};
-
-$('#saveBtn').onclick = async () => {
-  try {
-    await post('/api/payload', { text: $('#script').value });
-    flash($('#payloadMeta'), 'saved');
-  } catch (e) { flash($('#payloadMeta'), e.message, true); }
-};
-
-$('#helloBtn').onclick = async () => {
-  try {
-    const d = await getJson('/api/payload');
-    $('#script').value = d.presets.hello;
-  } catch (e) { flash($('#payloadMeta'), e.message, true); }
-};
-
-$('#psBtn').onclick = () => {
-  const cmd = prompt('PowerShell command to type', 'Start-Process calc');
-  if (cmd === null) return;
-  $('#script').value =
-    'REM Custom PowerShell\n' +
-    'DELAY 500\n' +
-    'GUI r\n' +
-    'DELAY 900\n' +
-    'STRING powershell\n' +
-    'ENTER\n' +
-    'DELAY 1500\n' +
-    `STRING ${cmd}\n` +
-    'ENTER\n';
-};
-
-// ---------------------------------------------------------------- settings
-async function loadIdentity() {
-  try {
-    const s = await getJson('/api/settings');
-    if (document.activeElement !== $('#name')) $('#name').value = s.name;
-    if (document.activeElement !== $('#appearance')) $('#appearance').value = s.appearance;
-    $('#mode').value = s.mode;
-    $('#window').value = String(s.window);
-    if (document.activeElement !== $('#apSsid')) $('#apSsid').value = s.ssid;
-    if (document.activeElement !== $('#apPass')) $('#apPass').value = s.password;  } catch (_) { /* offline */ }
-}
-
-$('#saveIdentity').onclick = async () => {
-  try {
-    await post('/api/emul/name', { name: $('#name').value });
-    await post('/api/emul/appearance', { appearance: $('#appearance').value });
-    await post('/api/emul/mode', { mode: $('#mode').value });
-    await post('/api/emul/duration', { seconds: $('#window').value });
-    await loadProfiles();
-    await refresh();
-    flash($('#payloadMeta'), 'identity applied');
-  } catch (e) { flash($('#payloadMeta'), e.message, true); }
-};
-
-$('#saveAp').onclick = async () => {
-  try {
-    await post('/api/settings', {
-      ssid: $('#apSsid').value,
-      password: $('#apPass').value,
-      window: $('#window').value,
-    });
-    document.body.innerHTML =
-      '<p class="centered">Access point updated. Rebooting…<br>' +
-      `Reconnect to <b>${esc($('#apSsid').value)}</b> and open <b>http://192.168.4.1</b>.</p>`;
-  } catch (e) { flash($('#payloadMeta'), e.message, true); }
-};
-
-// ---------------------------------------------------------------- boot
-loadProfiles();
-loadScript();
-loadIdentity();
-refresh();
-setInterval(refresh, 1000);
+controls();
+poll();

@@ -2,6 +2,7 @@
 
 #include <BLEHIDDevice.h>
 #include <BLECharacteristic.h>
+#include <BLE2902.h>
 
 #include "config.h"
 
@@ -134,7 +135,19 @@ void attach(BLEHIDDevice *dev) {
   dev->outputReport(1);  // LED state from the host; values are ignored
 }
 
-void setConnected(bool connected) { s_connected = connected; }
+void setConnected(bool connected) {
+  s_connected = connected;
+  if (!connected && s_kbd) {
+    auto *cccd = static_cast<BLE2902 *>(s_kbd->getDescriptorByUUID(BLEUUID((uint16_t)0x2902)));
+    if (cccd) cccd->setNotifications(false);
+  }
+}
+
+bool keyboardReady() {
+  if (!s_connected || !s_kbd) return false;
+  auto *cccd = static_cast<BLE2902 *>(s_kbd->getDescriptorByUUID(BLEUUID((uint16_t)0x2902)));
+  return cccd && cccd->getNotifications();
+}
 
 // ---------------------------------------------------------------------------
 // Key tables

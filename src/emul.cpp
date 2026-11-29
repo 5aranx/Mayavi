@@ -101,6 +101,10 @@ static void applyAdvertising() {
     advAdd(data, 0x09, (const uint8_t *)c.bleName, n);
   }
 
+  // HID service UUID helps BlueZ and other hosts identify this as a keyboard.
+  // 4 bytes for the service list + up to 27 for the name = 31-byte budget.
+  const uint8_t hidService[] = {0x12, 0x18};
+  advAdd(rsp, 0x03, hidService, sizeof(hidService));
   // Full name always in the scan response.
   advAdd(rsp, 0x09, (const uint8_t *)c.bleName, strlen(c.bleName));
 
@@ -148,7 +152,7 @@ class SecurityCallbacks : public BLESecurityCallbacks {
     s_secure = cmpl.success;
     if (cmpl.success) {
       s_shouldAdv = false;
-      Serial.println("[ble] paired and encrypted -- HID ready");
+      Serial.println("[ble] paired and encrypted -- waiting for host HID subscription");
     } else {
       Serial.println("[ble] pairing failed");
     }
@@ -245,7 +249,7 @@ void stop() {
 
 bool advertising() { return s_adv; }
 bool connected() { return s_conn; }
-bool ready() { return s_conn && s_secure; }
+bool ready() { return s_conn && s_secure && hid::keyboardReady(); }
 
 int bonds() {
   int n = esp_ble_get_bond_device_num();
@@ -280,6 +284,7 @@ bool setProfile(const String &id) {
     if (id.equalsIgnoreCase(kProfiles[i].id)) {
       Settings &c = settings::get();
       c.profile = (uint8_t)i;
+      if (strcmp(kProfiles[i].id, "custom") != 0) c.appearance = kProfiles[i].appearance;
       // The profile brings its own identity with it.
       strncpy(c.bleName, kProfiles[i].name, sizeof(c.bleName) - 1);
       c.bleName[sizeof(c.bleName) - 1] = '\0';
@@ -333,7 +338,7 @@ void forgetBonds() {
 }
 
 const char *stateText() {
-  if (s_conn && s_secure) return "ready";
+  if (ready()) return "ready";
   if (s_conn) return "connected";
   if (s_adv) return "advertising";
   return "idle";
