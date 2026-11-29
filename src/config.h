@@ -4,12 +4,11 @@
 #define MAYAVI_VERSION "1.1.0"
 #define MAYAVI_HOSTNAME "mayavi"
 
-// Access point identity. The full SSID is "Mayavi-XXXX", where XXXX comes
-// from the low bytes of the factory MAC (see settings.cpp).
+// Default dashboard access point name. Saved settings take precedence.
 //
 // Empty password = open network (no WPA2). Set one from the dashboard or with
 // `wifi set <ssid> <pass>` if you want it locked.
-#define AP_SSID_PREFIX   "Mayavi"
+#define AP_SSID_DFLT     "Rishihood_Learner"
 #define AP_PASSWORD_DFLT ""
 
 // Onboard WS2812 status LED (overridable from platformio.ini).

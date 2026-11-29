@@ -26,8 +26,7 @@ static String getStr(const char *key, const char *dflt) {
 namespace settings {
 
 void resetApName() {
-  const uint16_t tail = (uint16_t)(ESP.getEfuseMac() & 0xFFFF);
-  snprintf(s_cfg.apSsid, sizeof(s_cfg.apSsid), "%s-%04X", AP_SSID_PREFIX, tail);
+  copyStr(s_cfg.apSsid, sizeof(s_cfg.apSsid), AP_SSID_DFLT);
   copyStr(s_cfg.apPass, sizeof(s_cfg.apPass), AP_PASSWORD_DFLT);
 }
 

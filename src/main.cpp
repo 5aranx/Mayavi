@@ -2,7 +2,7 @@
 //  Mayavi -- BLE multi-device emulation + keystroke injection for ESP32-S3
 //
 //    no display, no buttons: the dashboard is the UI.
-//      access point  Mayavi-XXXX (open)   ->  http://192.168.4.1
+//      access point  Rishihood_Learner (open)   ->  http://192.168.4.1
 //      serial CLI    115200 baud
 //
 //  Use it only on hardware you own or have written permission to test.

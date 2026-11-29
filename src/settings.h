@@ -25,7 +25,7 @@ void begin();
 Settings &get();
 void save();
 
-// Builds apSsid from the factory MAC: "Mayavi-XXXX".
+// Restores the compiled default access point name and password.
 void resetApName();
 
 }  // namespace settings

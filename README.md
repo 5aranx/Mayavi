@@ -36,7 +36,7 @@ index.html" page. If the port is ambiguous, pin it:
 ## Using it
 
 1. Power the board. It raises an access point:
-   **SSID `Mayavi-XXXX`** (MAC suffix), **open — no password**.
+   **SSID `Rishihood_Learner`**, **open — no password** by default.
 2. Open **http://192.168.4.1**.
 3. *Connect* tab → pick a profile → **Start discovery**.
 4. On the target, pair the device. Windows 10/11 shows a Swift Pair toast;
@@ -44,6 +44,12 @@ index.html" page. If the port is ambiguous, pin it:
 5. When the pill turns **ready**, go to *Payloads* and press **Run payload**.
 
 Everything is also available over serial at 115200 baud.
+
+The SSID names the ESP's own dashboard hotspot; it does not connect the ESP to
+an existing network with that name. Saved Wi-Fi settings survive firmware
+updates and override this default. On an already configured board, change
+**Device settings → Network name** to `Rishihood_Learner`, then select
+**Save network & reboot** to apply it.
 
 ### Dashboard 1.1
 
