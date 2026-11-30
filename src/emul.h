@@ -26,6 +26,7 @@ void forgetBonds();
 bool advertising();
 bool connected();
 bool ready();          // encrypted link and host subscribed to keyboard reports
+String error();        // last discovery/controller error, empty on success
 int bonds();
 uint32_t secondsLeft();  // 0 when the window is open-ended
 

@@ -38,6 +38,7 @@
               <label class="stacked-field" for="duration">Discovery window<select id="duration"><option value="10">10 seconds</option><option value="30" selected>30 seconds</option><option value="60">60 seconds</option></select></label>
               <button id="startBtn" class="full-width" disabled>Start discovery <span aria-hidden="true">↗</span></button>
               <div class="split-actions"><button id="stopBtn" class="ghost" disabled>Disconnect / stop</button><button id="forgetBtn" class="danger subtle" disabled>Forget bonds</button></div>
+              <p class="hint" id="discoveryHint">Firmware 1.2 opens a 60-second discovery window after boot.</p>
               <p class="hint" id="pairHint">Linux uses standard BLE discovery. Pair from your Bluetooth settings.</p>
             </div>
             <div class="card guide"><p class="eyebrow">03 / ON YOUR HOST</p><h2>A few seconds to connect</h2><ol><li>Start discovery above.</li><li>Open Bluetooth settings on the host and pair the advertised device.</li><li>Wait for <b>Ready</b>, then open Payload studio.</li></ol><details id="linuxGuide"><summary>Pair using bluetoothctl</summary><pre>power on

@@ -73,6 +73,7 @@ static void printStatus() {
   Serial.println();
   Serial.printf("  version    %s\n", MAYAVI_VERSION);
   Serial.printf("  ble state  %s\n", emul::stateText());
+  if (emul::error().length()) Serial.printf("  ble error  %s\n", emul::error().c_str());
   Serial.printf("  profile    %s\n", emul::currentProfileId().c_str());
   Serial.printf("  name       %s\n", c.bleName);
   Serial.printf("  appearance 0x%04X\n", c.appearance);
@@ -113,7 +114,7 @@ static void doStart(uint32_t seconds) {
     Serial.println("  a host is already connected -- send '0' to drop it first");
     return;
   }
-  emul::start(seconds);
+  if (!emul::start(seconds)) Serial.printf("  discovery failed: %s\n", emul::error().c_str());
 }
 
 static void doRunPayload() {

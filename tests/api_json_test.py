@@ -62,8 +62,10 @@ struct { void send(int code, const char *mime, const String &body) {
  std::cout << body << '\n';
 } } server;
 bool s_conn = false, s_secure = false, s_adv = false;
+String s_advError;
 namespace hid { bool subscribed = false; bool keyboardReady() { return subscribed; } }
 namespace emul {
+ String error() { return s_advError; }
  bool connected() { return s_conn; }
  bool advertising() { return s_adv; }
  int bonds() { return 1; }
@@ -99,6 +101,9 @@ int main() {
    s_conn = bits & 1; s_secure = bits & 2; hid::subscribed = bits & 4;
    handleStatus();
  }
+ s_conn = s_secure = s_adv = false;
+ s_advError = "Start advertising failed (\"controller\")";
+ handleStatus();
 }
 '''
         with tempfile.TemporaryDirectory(prefix='mayavi-api-test-') as temp:
@@ -127,9 +132,15 @@ int main() {
         self.assertIn('STRING notepad', data['presets']['hello'])
 
     def test_ready_requires_connection_encryption_and_subscription(self):
-        for bits, status in enumerate(self.responses[5:]):
+        for bits, status in enumerate(self.responses[5:13]):
             self.assertEqual(status['ble']['ready'], bits == 7)
             self.assertEqual(status['ble']['state'] == 'ready', bits == 7)
+
+    def test_discovery_failure_reaches_status_without_claiming_visibility(self):
+        ble = self.responses[13]['ble']
+        self.assertFalse(ble['advertising'])
+        self.assertEqual(ble['state'], 'error')
+        self.assertEqual(ble['error'], 'Start advertising failed ("controller")')
 
 
 if __name__ == '__main__':

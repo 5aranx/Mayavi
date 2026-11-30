@@ -6,6 +6,7 @@
 #include <BLEHIDDevice.h>
 #include <BLESecurity.h>
 #include <esp_gap_ble_api.h>
+#include <atomic>
 
 #include "config.h"
 #include "hid.h"
@@ -34,13 +35,13 @@ static const int kProfileCount = sizeof(kProfiles) / sizeof(kProfiles[0]);
 static BLEServer *s_server = nullptr;
 static BLEHIDDevice *s_hid = nullptr;
 
-static bool s_adv = false;
-static bool s_conn = false;
-static bool s_secure = false;
-static bool s_shouldAdv = false;
+static std::atomic<bool> s_adv{false};
+static std::atomic<bool> s_conn{false};
+static std::atomic<bool> s_secure{false};
+static std::atomic<bool> s_shouldAdv{false};
 static uint32_t s_advUntil = 0;    // 0 = no auto stop
-static uint32_t s_restartAt = 0;
-static uint16_t s_connId = 0;
+static std::atomic<uint32_t> s_restartAt{0};
+static std::atomic<uint16_t> s_connId{0};
 
 // ---------------------------------------------------------------------------
 // Advertising payload
@@ -63,59 +64,130 @@ static uint16_t appearanceNow() {
   return p->appearance;
 }
 
-static void applyAdvertising() {
-  Settings &c = settings::get();
-  BLEAdvertising *adv = BLEDevice::getAdvertising();
+// GAP operations are asynchronous. The Arduino 2.x wrappers return void and
+// do not wait for raw-data configuration; use checked IDF calls instead.
+static std::atomic<int> s_dataResult{-1}, s_scanResult{-1};
+static std::atomic<int> s_startResult{-1}, s_stopResult{-1};
+static String s_advError;
+static bool s_gapTimedOut = false;
 
-  if (s_adv) {
-    adv->stop();
-    delay(20);
+static void advertisingGapEvent(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t *param) {
+  switch (event) {
+    case ESP_GAP_BLE_ADV_DATA_RAW_SET_COMPLETE_EVT:
+      s_dataResult = param->adv_data_raw_cmpl.status;
+      break;
+    case ESP_GAP_BLE_SCAN_RSP_DATA_RAW_SET_COMPLETE_EVT:
+      s_scanResult = param->scan_rsp_data_raw_cmpl.status;
+      break;
+    case ESP_GAP_BLE_ADV_START_COMPLETE_EVT:
+      s_adv = param->adv_start_cmpl.status == ESP_BT_STATUS_SUCCESS && !s_conn;
+      s_startResult = param->adv_start_cmpl.status;
+      break;
+    case ESP_GAP_BLE_ADV_STOP_COMPLETE_EVT:
+      if (param->adv_stop_cmpl.status == ESP_BT_STATUS_SUCCESS) s_adv = false;
+      s_stopResult = param->adv_stop_cmpl.status;
+      break;
+    default:
+      break;
   }
+}
 
-  BLEAdvertisementData data;
-  BLEAdvertisementData rsp;
+static bool waitForGap(esp_err_t result, std::atomic<int> &completion, const char *operation) {
+  if (result != ESP_OK) {
+    s_advError = String(operation) + " rejected (" + String((int)result) + ")";
+  } else {
+    const uint32_t started = millis();
+    // Yield to the Bluetooth task while waiting. Never wait from a callback.
+    while (completion.load() < 0 && millis() - started < 1000) delay(1);
+    const int status = completion.load();
+    if (status == ESP_BT_STATUS_SUCCESS) return true;
+    if (status < 0) {
+      // Late completions cannot be mistaken for a subsequent request. A reboot
+      // is required after a controller timeout before configuring again.
+      s_gapTimedOut = true;
+      s_advError = String(operation) + " timed out; reboot the board to retry";
+    } else {
+      s_advError = String(operation) + " failed (status " + String(status) + ")";
+    }
+  }
+  s_shouldAdv = false;
+  Serial.printf("[ble] %s\n", s_advError.c_str());
+  return false;
+}
 
-  // Flags: LE General Discoverable, BR/EDR not supported.
-  const uint8_t flags = 0x06;
+static bool stopAdvertising() {
+  s_stopResult = -1;
+  return waitForGap(esp_ble_gap_stop_advertising(), s_stopResult, "Stop advertising");
+}
+
+static void buildAdvertisingData(BLEAdvertisementData &data, BLEAdvertisementData &rsp) {
+  const Settings &c = settings::get();
+  const uint8_t flags = 0x06;  // General Discoverable, LE only.
   advAdd(data, 0x01, &flags, 1);
-
-  // Appearance drives the icon Windows/macOS draw during discovery.
   data.setAppearance(appearanceNow());
 
+  // Identify HID in the primary packet, including for passive/service-filtered
+  // scans that have not yet fetched a scan response.
+  const uint8_t hidService[] = {0x12, 0x18};
+  advAdd(data, 0x03, hidService, sizeof(hidService));
+
+  const size_t nameLen = strnlen(c.bleName, MAX_BLE_NAME);
   if (c.mode == ADV_SWIFT_PAIR) {
-    // Microsoft Swift Pair: company ID 0x0006, beacon type 0x03,
-    // payload type 0x01 ("device name") followed by the name itself.
-    uint8_t mfr[4 + 18];
-    mfr[0] = 0x06;
-    mfr[1] = 0x00;
-    mfr[2] = 0x03;
-    mfr[3] = 0x01;
-    size_t n = strlen(c.bleName);
-    if (n > 18) n = 18;  // 31-byte advertisement budget
-    memcpy(&mfr[4], c.bleName, n);
-    advAdd(data, 0xFF, mfr, 4 + n);
+    // Microsoft LE-only Swift Pair: company 0x0006, beacon 0x03,
+    // sub-scenario 0x00, reserved RSSI 0x80, optional display name.
+    // 11 bytes of flags/appearance/service + 7 header bytes + 13 name = 31.
+    uint8_t mfr[5 + 13] = {0x06, 0x00, 0x03, 0x00, 0x80};
+    const size_t n = nameLen > 13 ? 13 : nameLen;
+    memcpy(&mfr[5], c.bleName, n);
+    advAdd(data, 0xFF, mfr, 5 + n);
   } else {
-    // Plain beacon: name in the advertisement, truncated to what fits.
-    size_t n = strlen(c.bleName);
-    if (n > 21) n = 21;
-    advAdd(data, 0x09, (const uint8_t *)c.bleName, n);
+    // 11 bytes of mandatory fields + 2 name header bytes leaves 18 bytes.
+    const size_t n = nameLen > 18 ? 18 : nameLen;
+    advAdd(data, n < nameLen ? 0x08 : 0x09, (const uint8_t *)c.bleName, n);
+  }
+  // The complete name fits in the separate scan response (27 bytes max).
+  advAdd(rsp, 0x09, (const uint8_t *)c.bleName, nameLen);
+}
+
+static bool applyAdvertising() {
+  if (s_gapTimedOut) {
+    s_advError = "Bluetooth controller timed out; reboot the board to retry";
+    s_shouldAdv = false;
+    return false;
+  }
+  s_advError = "";
+  if (s_adv && !stopAdvertising()) return false;
+  if (s_conn) {
+    s_advError = "A Bluetooth host is already connected; disconnect it first";
+    s_shouldAdv = false;
+    return false;
   }
 
-  // HID service UUID helps BlueZ and other hosts identify this as a keyboard.
-  // 4 bytes for the service list + up to 27 for the name = 31-byte budget.
-  const uint8_t hidService[] = {0x12, 0x18};
-  advAdd(rsp, 0x03, hidService, sizeof(hidService));
-  // Full name always in the scan response.
-  advAdd(rsp, 0x09, (const uint8_t *)c.bleName, strlen(c.bleName));
+  BLEAdvertisementData data, rsp;
+  buildAdvertisingData(data, rsp);
+  // Persist even on timeout: the controller may still own a pending request.
+  // A timeout latches s_gapTimedOut, preventing another request overwriting them.
+  static std::string packet, response;
+  packet = data.getPayload();
+  response = rsp.getPayload();
+  s_dataResult = -1;
+  if (!waitForGap(esp_ble_gap_config_adv_data_raw((uint8_t *)packet.data(), packet.size()),
+                  s_dataResult, "Configure advertising")) return false;
+  s_scanResult = -1;
+  if (!waitForGap(esp_ble_gap_config_scan_rsp_data_raw((uint8_t *)response.data(), response.size()),
+                  s_scanResult, "Configure scan response")) return false;
 
-  adv->setScanResponse(true);
-  adv->setAdvertisementData(data);
-  adv->setScanResponseData(rsp);
-  adv->setMinInterval(0x20);
-  adv->setMaxInterval(0x30);
-  adv->start();
-
-  s_adv = true;
+  esp_ble_adv_params_t params = {};
+  params.adv_int_min = 0x30;
+  params.adv_int_max = 0x60;
+  params.adv_type = ADV_TYPE_IND;  // connectable, undirected
+  params.own_addr_type = BLE_ADDR_TYPE_PUBLIC;
+  params.peer_addr_type = BLE_ADDR_TYPE_PUBLIC;
+  params.channel_map = ADV_CHNL_ALL;
+  params.adv_filter_policy = ADV_FILTER_ALLOW_SCAN_ANY_CON_ANY;
+  s_startResult = -1;
+  // Only the GAP completion event sets s_adv: API acceptance is not success.
+  return waitForGap(esp_ble_gap_start_advertising(&params), s_startResult, "Start advertising");
 }
 
 // ---------------------------------------------------------------------------
@@ -168,6 +240,7 @@ void begin() {
   const Settings &c = settings::get();
 
   BLEDevice::init(c.bleName);
+  BLEDevice::setCustomGapHandler(advertisingGapEvent);
   BLEDevice::setEncryptionLevel(ESP_BLE_SEC_ENCRYPT);
 
   s_server = BLEDevice::createServer();
@@ -202,11 +275,16 @@ void begin() {
 void loop() {
   const uint32_t now = millis();
 
+  // Cancel any late start completion after a failed/timed-out request.
+  if (s_adv && !s_shouldAdv && !s_conn) {
+    stopAdvertising();
+    return;
+  }
+
   if (s_restartAt && now >= s_restartAt) {
     s_restartAt = 0;
     if (s_shouldAdv && !s_conn) {
-      applyAdvertising();
-      Serial.println("[ble] advertising again");
+      if (applyAdvertising()) Serial.println("[ble] advertising again");
     }
   }
 
@@ -217,16 +295,18 @@ void loop() {
 }
 
 bool start(uint32_t seconds) {
-  if (s_conn) return false;
+  if (s_conn) {
+    s_advError = "A Bluetooth host is already connected; disconnect it first";
+    return false;
+  }
 
   if (seconds == 0) seconds = settings::get().discoverySec;
   if (seconds < DISCOVERY_MIN_SEC) seconds = DISCOVERY_MIN_SEC;
   if (seconds > DISCOVERY_MAX_SEC) seconds = DISCOVERY_MAX_SEC;
 
   s_shouldAdv = true;
+  if (!applyAdvertising()) return false;
   s_advUntil = millis() + seconds * 1000;
-
-  applyAdvertising();
   Serial.printf("[ble] advertising \"%s\" for %lu s\n", settings::get().bleName,
                 (unsigned long)seconds);
   return true;
@@ -238,8 +318,7 @@ void stop() {
   s_restartAt = 0;
 
   if (s_adv) {
-    BLEDevice::getAdvertising()->stop();
-    s_adv = false;
+    stopAdvertising();
   }
   if (s_conn && s_server) {
     s_server->disconnect(s_connId);
@@ -247,6 +326,7 @@ void stop() {
   Serial.println("[ble] stopped");
 }
 
+String error() { return s_advError; }
 bool advertising() { return s_adv; }
 bool connected() { return s_conn; }
 bool ready() { return s_conn && s_secure && hid::keyboardReady(); }
@@ -298,8 +378,8 @@ bool setProfile(const String &id) {
 
 void setName(const char *name) {
   Settings &c = settings::get();
-  strncpy(c.bleName, name, sizeof(c.bleName) - 1);
-  c.bleName[sizeof(c.bleName) - 1] = '\0';
+  strncpy(c.bleName, name, MAX_BLE_NAME);
+  c.bleName[MAX_BLE_NAME] = '\0';
   settings::save();
   if (s_adv) applyAdvertising();
 }
@@ -341,6 +421,7 @@ const char *stateText() {
   if (ready()) return "ready";
   if (s_conn) return "connected";
   if (s_adv) return "advertising";
+  if (s_advError.length()) return "error";
   return "idle";
 }
 

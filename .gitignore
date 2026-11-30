@@ -4,6 +4,7 @@
 *.bin
 *.elf
 node_modules/
+__pycache__/
 
 # Previous firmware kept locally, not part of this project
 legacy-sentinel/

@@ -64,6 +64,10 @@ void setup() {
   webBegin();
   consoleBegin();
 
+  // Make a freshly powered board visible without requiring the dashboard first.
+  // Discovery remains bounded; the dashboard can reopen the window later.
+  emul::start(DISCOVERY_MAX_SEC);
+
   setLed(0, 0, 12);
   Serial.printf("[sys] dashboard: http://%s/\n", WiFi.softAPIP().toString().c_str());
 }

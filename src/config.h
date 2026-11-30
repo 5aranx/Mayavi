@@ -1,7 +1,7 @@
 // Mayavi -- shared configuration.
 #pragma once
 
-#define MAYAVI_VERSION "1.1.0"
+#define MAYAVI_VERSION "1.2.0"
 #define MAYAVI_HOSTNAME "mayavi"
 
 // Default dashboard access point name. Saved settings take precedence.

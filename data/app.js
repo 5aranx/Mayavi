@@ -166,11 +166,15 @@ function refresh() {
       online = true;
       const b = s.ble;
       const p = s.payload;
-      const [label, style] = { ready: ['Ready', 'ok'], connected: ['Pairing', 'warn'], advertising: ['Discoverable', 'warn'], idle: ['Standby', ''] }[b.state] || ['Unknown', 'warn'];
+      const [label, style] = { ready: ['Ready', 'ok'], connected: ['Pairing', 'warn'], advertising: ['Discoverable', 'warn'], idle: ['Standby', ''], error: ['Discovery error', 'bad'] }[b.state] || ['Unknown', 'warn'];
       $('#statePill').textContent = label;
       $('#statePill').className = 'pill ' + style;
       $('#linkMetric').textContent = b.ready ? 'Ready for input' : label;
-      $('#linkHint').textContent = b.advertising ? `${b.left}s left to pair` : b.ready ? 'Encrypted Bluetooth connection' : b.connected ? 'Waiting for an encrypted HID connection' : 'Start discovery to connect a host';
+      $('#linkHint').textContent = b.error || (b.advertising ? `${b.left}s left to pair` : b.ready ? 'Encrypted Bluetooth connection' : b.connected ? 'Waiting for an encrypted HID connection' : 'Start discovery to connect a host');
+      $('#discoveryHint').textContent = b.error || (b.connected
+        ? 'One host at a time. Disconnect before pairing another computer; turn Bluetooth off on the old host if it reconnects.'
+        : b.advertising ? `Look for “${b.name}” in the other computer’s Bluetooth settings. ${b.left}s remaining.`
+        : 'Discovery is stopped. Select your profile, then start a new discovery window.');
       $('#nameMetric').textContent = b.name;
       $('#profileMetric').textContent = `${b.profile} · ${b.bonds} saved ${b.bonds === 1 ? 'bond' : 'bonds'}`;
       $('#networkMetric').textContent = s.ssid;

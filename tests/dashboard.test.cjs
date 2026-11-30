@@ -224,3 +224,22 @@ test('template validation prevents multiline injection and OS command drafts rem
   assert.ok(f.$('#script').value.includes('STRING https://example.com/'));
   assert.equal(f.$('#runBtn').disabled, true);
 });
+
+test('controller failures show discovery errors and explain visibility', async t => {
+  const f = fixture(); t.after(() => f.dom.window.close()); await f.settled();
+  f.state.ble.state = 'error';
+  f.state.ble.error = 'Start advertising failed (status 4)';
+  await f.refresh();
+  assert.equal(f.$('#statePill').textContent, 'Discovery error');
+  assert.ok(f.$('#statePill').classList.contains('bad'));
+  assert.equal(f.$('#discoveryHint').textContent, f.state.ble.error);
+  assert.equal(f.$('#startBtn').disabled, false);
+  f.state.ble.error = '';
+  Object.assign(f.state.ble, { state: 'advertising', advertising: true });
+  await f.refresh();
+  assert.ok(f.$('#discoveryHint').textContent.includes('Mayavi'));
+  assert.equal(f.$('#statePill').textContent, 'Discoverable');
+  Object.assign(f.state.ble, { state: 'ready', advertising: false, connected: true, ready: true });
+  await f.refresh();
+  assert.ok(f.$('#discoveryHint').textContent.includes('One host at a time'));
+});

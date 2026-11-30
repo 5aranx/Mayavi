@@ -38,7 +38,9 @@ index.html" page. If the port is ambiguous, pin it:
 1. Power the board. It raises an access point:
    **SSID `Rishihood_Learner`**, **open — no password** by default.
 2. Open **http://192.168.4.1**.
-3. *Connect* tab → pick a profile → **Start discovery**.
+3. Firmware **1.2.0** opens discovery for 60 seconds after boot, using the saved
+   Bluetooth name. To change the profile, use **Disconnect / stop**, choose a
+   profile, then **Start discovery** again.
 4. On the target, pair the device. Windows 10/11 shows a Swift Pair toast;
    macOS/Linux list it by name.
 5. When the pill turns **ready**, go to *Payloads* and press **Run payload**.
@@ -62,7 +64,47 @@ only, without a CDN or internet connection.
 
 Flash **both firmware and LittleFS** when upgrading. Version 1.1 fixes malformed
 JSON in the status and settings endpoints; replacing the dashboard alone does
-not fix older firmware.
+not fix older firmware. Version **1.2.0** fixes the advertising sequence and
+packet layout. **Uploading only `uploadfs` does not install those BLE fixes.**
+
+### If another computer cannot see Mayavi
+
+1. Upload both images, reload the dashboard, and check **Device settings →
+   Firmware** shows **1.2.0**:
+
+   ```sh
+   pio run -e mayavi -t upload --upload-port /dev/ttyACM0
+   pio run -e mayavi -t uploadfs --upload-port /dev/ttyACM0
+   ```
+
+2. The board supports one Bluetooth host at a time. If it is already **Ready**
+   or **Pairing**, disconnect that host first. If the old host keeps taking the
+   connection, temporarily turn off Bluetooth there while pairing the new one.
+3. Select **Wireless Keyboard**, choose the target OS, and start a 60-second
+   discovery window. Search for the name shown under **Advertised as**; this
+   Bluetooth name is separate from the dashboard's Wi-Fi SSID.
+4. The **Discoverable** badge now requires a successful controller callback.
+   A rejected operation, failed callback or timeout appears as **Discovery
+   error**, with details in the connection panel and serial `status` output.
+   After a controller timeout, reboot before retrying.
+5. If discovery succeeds but your host still cannot see it, capture the serial
+   boot log and `status` at 115200 baud while the discovery window is open.
+   Include the target OS/version and whether another Bluetooth host is connected.
+
+The primary advertisement now includes the HID service UUID in both standard
+and Swift Pair modes. Raw advertising data and scan-response configuration must
+complete before advertising starts; failures no longer produce a false
+**Discoverable** state. Standard BLE is the factory default, while saved mode
+preferences are preserved. Swift Pair uses the LE-only sub-scenario and reserved
+RSSI byte described in the
+[Microsoft specification](https://learn.microsoft.com/en-us/windows-hardware/design/component-guidelines/bluetooth-swift-pair).
+Controller completion events follow the
+[Espressif GAP API](https://docs.espressif.com/projects/esp-idf/en/latest/esp32/api-reference/bluetooth/esp_gap_ble.html).
+
+Packet layout and controller success/failure paths are tested on the host;
+physical discovery on Linux/macOS still requires a test with the flashed board.
+
+### OS-specific payloads
 
 The payload studio separates **Windows**, **Linux** and **macOS** into their own
 libraries. Choose a host and a template, customize its fields, review the
@@ -93,10 +135,9 @@ running, and adjust shortcuts in the editor if yours differ. Refer to
 [Terminal shortcuts](https://support.apple.com/en-jo/guide/terminal/trmlshtcts/mac),
 and [Windows keyboard shortcuts](https://support.microsoft.com/en-us/accessibility/windows/keyboard-shortcuts-in-windows).
 
-The new library lives in `data/presets.js` and works with firmware 1.1.0.
-If that firmware is already installed, upload the updated filesystem with
-`pio run -e mayavi -t uploadfs --upload-port /dev/ttyACM0` and reload the browser.
-Boards with older firmware still need both uploads.
+The template library lives in `data/presets.js` and supports firmware 1.1.0 or
+later. Install firmware 1.2.0 as well to get the Bluetooth discovery fixes above.
+Future dashboard-only edits can be uploaded with `uploadfs` after that upgrade.
 
 ### Linux hosts
 
@@ -219,9 +260,10 @@ data/presets.js   Windows, Linux and macOS template catalog and script builder
 
 ## Notes and limits
 
-- Advertising budget is 31 bytes. In Swift Pair mode the name inside the
-  manufacturer payload is clipped to 18 bytes; the full name (25 max) goes in
-  the scan response.
+- Advertising budget is 31 bytes. Flags, appearance and the HID service UUID
+  occupy 11 bytes. Standard BLE includes up to 18 name bytes (marked as a
+  shortened name when necessary); Swift Pair has room for 13 display-name
+  bytes. The full name (25 bytes max) is in the scan response.
 - The access point and BLE share the 2.4 GHz radio. Coexistence works; heavy
   dashboard polling during a payload can add a little jitter.
 - Tracker profiles (`airtag`, `jiotag`) emulate the advertised appearance and
@@ -255,6 +297,10 @@ shortcuts, pairing readiness, run/stop, offline recovery, input validation and
 draft preservation. The Python checks compile the actual C++ API serializer
 functions with host stubs and parse their responses, covering open/protected
 networks, escaped text, presets and HID readiness combinations.
+The advertising tests compile the actual packet builder and GAP-operation
+helpers against a simulated controller. They check byte budgets, service UUIDs,
+Swift Pair fields, operation ordering, immediate errors, asynchronous failures,
+bounded timeouts, stop/start transitions and connected-host rejection.
 
 Before releasing to hardware, check desktop and phone layouts, flash both
 images, pair a Linux host, run the focused-editor and terminal greetings, and

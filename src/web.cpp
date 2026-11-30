@@ -98,6 +98,7 @@ static void handleStatus() {
   j += "\",\"mode\":\""; j += (c.mode == ADV_SWIFT_PAIR ? "swift" : "beacon");
   j += "\",\"left\":";   j += String(emul::secondsLeft());
   j += ",\"window\":";   j += String(c.discoverySec);
+  j += ",\"error\":\""; j += jsonEscape(emul::error()); j += "\"";
   j += "}";
 
   j += ",\"payload\":{";
@@ -150,7 +151,7 @@ static void handleStart() {
     if (v > 0) sec = (uint32_t)v;
   }
   if (!emul::start(sec)) {
-    sendError(409, "a host is already connected");
+    sendError(409, emul::error());
     return;
   }
   server.send(200, "application/json", "{\"ok\":true}");

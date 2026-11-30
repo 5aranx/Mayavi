@@ -36,10 +36,10 @@ void begin() {
   memset(&s_cfg, 0, sizeof(s_cfg));
   resetApName();
 
-  copyStr(s_cfg.bleName, sizeof(s_cfg.bleName),
+  copyStr(s_cfg.bleName, MAX_BLE_NAME + 1,
           getStr("name", "Mayavi").c_str());
   s_cfg.appearance   = s_prefs.getUShort("appearance", 0x03C1);
-  s_cfg.mode         = s_prefs.getUChar("advmode", ADV_SWIFT_PAIR);
+  s_cfg.mode         = s_prefs.getUChar("advmode", ADV_BEACON);
   s_cfg.profile      = s_prefs.getUChar("profile", 0);
   s_cfg.discoverySec = s_prefs.getUShort("disc", DISCOVERY_DEF_SEC);
 
