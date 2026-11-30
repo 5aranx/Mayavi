@@ -51,7 +51,7 @@ updates and override this default. On an already configured board, change
 **Device settings → Network name** to `Rishihood_Learner`, then select
 **Save network & reboot** to apply it.
 
-### Dashboard 1.1
+### Dashboard and payload studio
 
 The dashboard has a responsive connection workspace, live device status,
 profile cards, a script editor with byte counts and unsaved-change tracking,
@@ -63,6 +63,40 @@ only, without a CDN or internet connection.
 Flash **both firmware and LittleFS** when upgrading. Version 1.1 fixes malformed
 JSON in the status and settings endpoints; replacing the dashboard alone does
 not fix older firmware.
+
+The payload studio separates **Windows**, **Linux** and **macOS** into their own
+libraries. Choose a host and a template, customize its fields, review the
+generated script, then select **Load into editor**. Loading and previewing never
+execute a script. **Run payload** starts only after the selected 3-, 5- or
+10-second countdown.
+
+| Template | Windows | Linux | macOS |
+|---|---|---|---|
+| Typing test | Focused text editor | Focused text editor | Focused text editor |
+| Notepad greeting | Run dialog → new Notepad document | — | — |
+| Terminal greeting | PowerShell `Write-Output` | Shell `printf` | Terminal `printf` |
+| System information | Windows OS name/version | `uname -sr` | `sw_vers` |
+| Open a web page | Ctrl+L in a focused browser | Ctrl+L in a focused browser | Command+L in a focused browser |
+| Custom command | Editable PowerShell command | Editable shell command | Editable shell command |
+
+Messages, URLs and commands are configurable; terminal templates also offer an
+app startup wait. Linux exposes the terminal shortcut selector. Each OS retains
+its custom-command field while switching libraries. Switching OS preserves the
+editor; a template loaded for a different OS must be replaced or its original
+OS reselected before running. Host OS selection is manual, not autodetected.
+Previously saved or hand-written scripts must be reviewed for the chosen host.
+
+macOS terminal templates use **Command+Space**, search for Terminal, then use
+**Command+N** to create a new window. Complete macOS keyboard setup before
+running, and adjust shortcuts in the editor if yours differ. Refer to
+[Apple's Spotlight shortcuts](https://support.apple.com/en-euro/guide/mac-help/mh26783/mac),
+[Terminal shortcuts](https://support.apple.com/en-jo/guide/terminal/trmlshtcts/mac),
+and [Windows keyboard shortcuts](https://support.microsoft.com/en-us/accessibility/windows/keyboard-shortcuts-in-windows).
+
+The new library lives in `data/presets.js` and works with firmware 1.1.0.
+If that firmware is already installed, upload the updated filesystem with
+`pio run -e mayavi -t uploadfs --upload-port /dev/ttyACM0` and reload the browser.
+Boards with older firmware still need both uploads.
 
 ### Linux hosts
 
@@ -83,13 +117,13 @@ not fix older firmware.
    scan off
    ```
 
-3. Wait for **Ready**, then open **Payload studio**. Start with **Just say
-   hello** and focus an empty text editor on the paired Linux host.
-4. For **Linux terminal**, select the shortcut configured in your desktop:
+3. Wait for **Ready**, then open **Payload studio → Linux**. Start with
+   **Typing test** and focus an empty text editor on the paired Linux host.
+4. For **Terminal greeting**, select the shortcut configured in your desktop:
    `Ctrl+Alt+T`, `Super+Enter`, or `Super+Q`. These are selectable examples,
    not universal Linux defaults. You can also choose **Already open** and
    focus an empty terminal prompt yourself. Then load the preset; it runs
-   `printf 'Hello from Mayavi\n'` in that terminal. Edit the script directly
+   `printf '%s\n' 'Hello from Mayavi'` in that terminal. Edit the script directly
    for other shortcuts or slower terminal startup.
 
 Linux support uses ordinary BLE HID reports, so no X11-only input utility is
@@ -180,6 +214,7 @@ src/payload.*     parser + cooperative runner + presets
 src/web.*         LittleFS assets + JSON API
 src/console.*     serial CLI
 data/             dashboard (index.html, app.js, style.css)
+data/presets.js   Windows, Linux and macOS template catalog and script builder
 ```
 
 ## Notes and limits
@@ -207,7 +242,7 @@ The dashboard ships as plain HTML/CSS/JavaScript. Node dependencies are used
 only for development tests and are not copied to the board.
 
 ```sh
-npm install
+npm ci
 npm test
 node --check data/app.js
 pio run -e mayavi

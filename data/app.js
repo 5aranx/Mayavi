@@ -15,7 +15,11 @@ let networkDirty = false;
 let scriptDirty = false;
 let savedScript = '';
 let identity = null;
-let presets = {};
+const templateLibrary = window.MayaviPresets;
+let targetOs = 'linux';
+let editorOs = null;
+const selectedTemplates = { windows: 'text', linux: 'text', macos: 'text' };
+const commandDrafts = Object.fromEntries(Object.entries(templateLibrary.targets).map(([id, os]) => [id, os.command]));
 let refreshTask = null;
 let rebooting = false;
 let requestQueue = Promise.resolve();
@@ -64,7 +68,15 @@ function controls() {
   $('#startBtn').disabled = unavailable || !b || b.connected || b.advertising;
   $('#stopBtn').disabled = unavailable || !b || (!b.connected && !b.advertising);
   $('#forgetBtn').disabled = unavailable || !b || b.bonds === 0;
-  $('#runBtn').disabled = unavailable || !scriptLoaded || !b?.ready || active || !$('#script').value.trim() || bytes($('#script').value) > 4096;
+  const wrongTarget = editorOs && editorOs !== targetOs;
+  $('#runBtn').disabled = unavailable || !scriptLoaded || !b?.ready || active || wrongTarget || !$('#script').value.trim() || bytes($('#script').value) > 4096;
+  $('#runHint').textContent = wrongTarget ? `The editor contains a ${templateLibrary.targets[editorOs].name} payload. Select that OS or load a ${templateLibrary.targets[targetOs].name} template.`
+    : !online ? 'Device offline. Editing and template previews still work.'
+    : active ? 'Payload in progress. Stop releases all keys.'
+    : !b?.ready ? 'Pair a Bluetooth host and wait for Ready before running.'
+    : !$('#script').value.trim() ? 'Load a template or write a script to begin.'
+    : bytes($('#script').value) > 4096 ? 'Shorten the script to 4096 bytes or fewer.'
+    : `Ready for ${templateLibrary.targets[targetOs].name}. Check the script and focus your host.`;
   $('#stopPayloadBtn').disabled = unavailable || !active;
   $('#saveBtn').disabled = unavailable || !scriptLoaded || active || bytes($('#script').value) > 4096;
   $('#saveIdentity').disabled = unavailable || !identityLoaded || b?.connected || b?.advertising;
@@ -72,7 +84,7 @@ function controls() {
   document.querySelectorAll('.profile').forEach((button) => {
     button.disabled = unavailable || b?.connected || b?.advertising;
   });
-  ['textBtn', 'linuxBtn', 'helloBtn'].forEach((id) => { $('#' + id).disabled = !scriptLoaded; });
+  $('#countdown').disabled = active || pending;
 }
 
 async function action(task, message) {
@@ -189,7 +201,7 @@ function hostHint() {
     : 'Start discovery enables standard BLE. Pair the advertised name from your host’s Bluetooth settings.';
 }
 hostHint();
-$('#hostOs').onchange = hostHint;
+$('#hostOs').onchange = () => selectTarget($('#hostOs').value);
 $('#startBtn').onclick = () => action(async () => {
   await post('/api/emul/mode', { mode: $('#hostOs').value === 'windows' ? 'swift' : 'beacon' });
   await post('/api/emul/start', { duration: $('#duration').value });
@@ -213,32 +225,87 @@ function scriptChanged() {
 $('#script').oninput = scriptChanged;
 async function loadScript() {
   const data = await request('/api/payload');
-  presets = data.presets;
   if (!scriptDirty) { savedScript = data.text; $('#script').value = data.text; }
   scriptLoaded = true;
   scriptChanged();
 }
-function usePreset(text) {
-  if (!text) { notice('This preset needs Mayavi 1.1.0 firmware. Flash both firmware and dashboard.', true); return; }
-  if (scriptDirty && !confirm('Replace the unsaved script with this preset?')) return;
-  $('#script').value = text;
-  scriptChanged();
-  notice('Preset loaded. Review it and focus the target window before running.');
+function selectedPreset() {
+  return templateLibrary.list(targetOs).find(item => item.id === selectedTemplates[targetOs]);
 }
-$('#textBtn').onclick = () => usePreset(presets.text);
-$('#helloBtn').onclick = () => usePreset(presets.hello);
-$('#linuxBtn').onclick = () => {
-  if (!presets.linux) { usePreset(null); return; }
-  const shortcut = $('#terminalShortcut').value;
-  const script = presets.linux.replace('REM Linux: requires Ctrl+Alt+T to open your terminal', shortcut === 'none' ? 'REM Linux: focus an empty terminal prompt before running' : `REM Linux: configure ${shortcut} to open your terminal`).replace('CTRL ALT t\n', shortcut === 'none' ? '' : shortcut + '\n');
-  usePreset(script);
+function templateOptions() {
+  return {
+    message: $('#presetMessage').value,
+    command: $('#presetCommand').value,
+    url: $('#presetUrl').value,
+    shortcut: $('#terminalShortcut').value,
+    delay: $('#launchDelay').value,
+  };
+}
+function updatePreview() {
+  try {
+    $('#presetPreview').textContent = templateLibrary.build(targetOs, selectedTemplates[targetOs], templateOptions());
+    $('#presetError').hidden = true;
+    $('#loadPresetBtn').disabled = false;
+  } catch (error) {
+    $('#presetPreview').textContent = 'Fix the field below to generate a script.';
+    $('#presetError').textContent = error.message;
+    $('#presetError').hidden = false;
+    $('#loadPresetBtn').disabled = true;
+  }
+}
+function selectPreset(id) {
+  selectedTemplates[targetOs] = id;
+  const preset = selectedPreset();
+  $('#presetTitle').textContent = preset.name;
+  $('#presetRequirement').textContent = preset.requirement;
+  $('#templateTarget').textContent = templateLibrary.targets[targetOs].name;
+  for (const field of ['message', 'url', 'command']) {
+    $('#' + field + 'Field').hidden = !preset.fields.includes(field);
+  }
+  $('#shortcutField').hidden = targetOs !== 'linux' || !preset.fields.includes('terminal');
+  $('#delayField').hidden = !preset.fields.includes('delay');
+  $('#commandLabel').textContent = targetOs === 'windows' ? 'PowerShell command' : 'Shell command';
+  document.querySelectorAll('.template-card').forEach(button => {
+    button.classList.toggle('selected', button.dataset.preset === id);
+    button.setAttribute('aria-pressed', String(button.dataset.preset === id));
+  });
+  updatePreview();
+}
+function selectTarget(os) {
+  if (!Object.hasOwn(templateLibrary.targets, os)) return;
+  commandDrafts[targetOs] = $('#presetCommand').value;
+  targetOs = os;
+  $('#presetCommand').value = commandDrafts[os];
+  $('#hostOs').value = os;
+  hostHint();
+  $('#osHint').textContent = templateLibrary.targets[os].hint;
+  $('#libraryTitle').textContent = templateLibrary.targets[os].name + ' library';
+  document.querySelectorAll('.os-choice').forEach(button => {
+    button.classList.toggle('selected', button.dataset.os === os);
+    button.setAttribute('aria-pressed', String(button.dataset.os === os));
+  });
+  $('#presetLibrary').innerHTML = templateLibrary.list(os).map(item => `<button class="template-card" data-preset="${esc(item.id)}" aria-pressed="false"><span class="template-symbol" aria-hidden="true">${esc(item.icon)}</span><span class="template-copy"><small>${esc(item.category)}</small><b>${esc(item.name)}</b><span>${esc(item.description)}</span></span><span class="template-arrow" aria-hidden="true">↗</span></button>`).join('');
+  document.querySelectorAll('.template-card').forEach(button => { button.onclick = () => selectPreset(button.dataset.preset); });
+  selectPreset(selectedTemplates[os]);
+  controls();
+}
+document.querySelectorAll('.os-choice').forEach(button => { button.onclick = () => selectTarget(button.dataset.os); });
+['presetMessage', 'presetCommand', 'presetUrl', 'terminalShortcut', 'launchDelay'].forEach(id => {
+  $('#' + id).addEventListener('input', updatePreview);
+  $('#' + id).addEventListener('change', updatePreview);
+});
+$('#loadPresetBtn').onclick = () => {
+  let text;
+  try { text = templateLibrary.build(targetOs, selectedTemplates[targetOs], templateOptions()); }
+  catch (error) { notice(error.message, true); return; }
+  if (scriptDirty && !confirm('Replace the unsaved script with this template?')) return;
+  $('#script').value = text;
+  editorOs = targetOs;
+  $('#editorTarget').textContent = templateLibrary.targets[targetOs].name;
+  scriptChanged();
+  notice(`${templateLibrary.targets[targetOs].name} template loaded into the editor. Nothing has run yet.`);
 };
-$('#psBtn').onclick = () => {
-  const command = prompt('PowerShell command to type on your Windows host', 'Start-Process calc');
-  if (command === null) return;
-  if (/[\r\n]/.test(command)) { notice('Enter a single-line command.', true); return; }
-  usePreset(`REM Custom PowerShell\nDELAY 500\nGUI r\nDELAY 900\nSTRING powershell\nENTER\nDELAY 1500\nSTRING ${command}\nENTER\n`);
-};
+selectTarget(targetOs);
 $('#saveBtn').onclick = () => action(async () => {
   const text = $('#script').value;
   await post('/api/payload', { text });
@@ -247,7 +314,7 @@ $('#saveBtn').onclick = () => action(async () => {
 }, 'Script saved on the device.');
 $('#runBtn').onclick = () => action(async () => {
   const text = $('#script').value;
-  await post('/api/payload/run', { text, countdown: 3000 });
+  await post('/api/payload/run', { text, countdown: $('#countdown').value });
   savedScript = text;
   scriptChanged();
 }, 'Payload queued. Focus the target window now.');

@@ -53,6 +53,7 @@ function fixture() {
     }
     return { ok: true, json: async () => data };
   };
+  vm.runInContext(readFileSync(path.join(root, 'data/presets.js'), 'utf8'), dom.getInternalVMContext());
   vm.runInContext(readFileSync(path.join(root, 'data/app.js'), 'utf8'), dom.getInternalVMContext());
   async function settled() { await until(() => w.eval('!pending && !refreshTask && identityLoaded && scriptLoaded && profilesLoaded')); }
   const refresh = () => w.eval('refresh()');
@@ -79,9 +80,10 @@ test('connection boot, Linux discovery and encrypted-host gating', async t => {
 test('Linux shortcut presets, saved text and run/stop lifecycle', async t => {
   const f = fixture(); t.after(() => f.dom.window.close()); await f.settled();
   for (const shortcut of ['CTRL ALT t', 'SUPER ENTER', 'SUPER q', 'none']) {
-    f.$('#terminalShortcut').value = shortcut; f.$('#linuxBtn').click();
+    f.$('[data-preset="greeting"]').click();
+    f.input('#terminalShortcut', shortcut); f.$('#loadPresetBtn').click();
     const text = f.$('#script').value;
-    assert.ok(text.includes("STRING printf 'Hello from Mayavi\\n'"));
+    assert.ok(text.includes("STRING printf '%s\\n' 'Hello from Mayavi'"));
     if (shortcut === 'none') assert.ok(!text.includes('CTRL ALT t\n'));
     else assert.ok(text.includes(shortcut + '\n'));
     assert.ok(!text.includes('powershell'));
@@ -132,7 +134,7 @@ test('UTF-8 limits, preset cancellation and network validation/reboot', async t 
   f.input('#script', 'é'.repeat(2049));
   assert.equal(f.$('#saveBtn').disabled, true);
   assert.ok(f.$('#scriptSize').textContent.startsWith('4098'));
-  f.confirm(false); f.$('#textBtn').click();
+  f.confirm(false); f.$('[data-preset="text"]').click(); f.$('#loadPresetBtn').click();
   assert.equal(f.$('#script').value, 'é'.repeat(2049));
   f.input('#script', 'STRING Keep');
   f.input('#apPass', 'short'); f.$('#saveAp').click(); await f.settled();
@@ -156,4 +158,69 @@ test('all tab routes, labels and masked network password', async t => {
   const ids = [...f.w.document.querySelectorAll('[id]')].map(el => el.id);
   assert.equal(new Set(ids).size, ids.length);
   for (const input of f.w.document.querySelectorAll('input, select, textarea')) assert.ok(f.$(`label[for="${input.id}"]`), input.id);
+});
+
+test('separate OS libraries keep the editor intact and block mismatched execution', async t => {
+  const f = fixture(); t.after(() => f.dom.window.close()); await f.settled();
+  Object.assign(f.state.ble, { state: 'ready', connected: true, ready: true }); await f.refresh();
+  f.$('[data-os="windows"]').click();
+  assert.equal(f.w.document.querySelectorAll('.template-card').length, 6);
+  assert.equal(f.$('#hostOs').value, 'windows');
+  f.$('[data-preset="notepad"]').click();
+  assert.equal(f.$('#script').value, 'STRING Saved script\n');
+  assert.ok(f.$('#presetPreview').textContent.includes('STRING notepad'));
+  f.$('#loadPresetBtn').click();
+  assert.equal(f.$('#editorTarget').textContent, 'Windows');
+  const text = f.$('#script').value;
+  f.$('[data-os="macos"]').click();
+  assert.equal(f.w.document.querySelectorAll('.template-card').length, 5);
+  assert.equal(f.$('[data-preset="notepad"]'), null);
+  assert.equal(f.$('#script').value, text);
+  assert.equal(f.$('#runBtn').disabled, true);
+  assert.ok(f.$('#runHint').textContent.includes('Windows payload'));
+  f.$('[data-os="windows"]').click();
+  assert.equal(f.$('#runBtn').disabled, false);
+});
+
+test('macOS templates preview Command shortcuts, custom commands, and countdown selection', async t => {
+  const f = fixture(); t.after(() => f.dom.window.close()); await f.settled();
+  f.$('[data-os="macos"]').click(); f.$('[data-preset="greeting"]').click();
+  assert.equal(f.$('#shortcutField').hidden, true);
+  f.input('#presetMessage', "Hello Mac");
+  f.input('#launchDelay', '5000');
+  const preview = f.$('#presetPreview').textContent;
+  assert.ok(preview.includes('CMD SPACE\n'));
+  assert.ok(preview.includes('STRING Terminal\n'));
+  assert.ok(preview.includes('CMD n\nDELAY 5000'));
+  assert.ok(!preview.includes('GUI r'));
+  f.$('#loadPresetBtn').click();
+  assert.equal(f.$('#script').value, preview);
+  Object.assign(f.state.ble, { state: 'ready', connected: true, ready: true }); await f.refresh();
+  f.$('#countdown').value = '10000'; f.$('#runBtn').click(); await f.settled();
+  assert.equal(f.calls.find(call => call.url === '/api/payload/run').body.countdown, '10000');
+  assert.equal(f.$('#countdown').disabled, true);
+});
+
+test('template validation prevents multiline injection and OS command drafts remain separate', async t => {
+  const f = fixture(); t.after(() => f.dom.window.close()); await f.settled();
+  f.$('[data-preset="command"]').click();
+  f.input('#presetCommand', 'printf linux');
+  f.$('[data-os="windows"]').click(); f.$('[data-preset="command"]').click();
+  assert.equal(f.$('#presetCommand').value, 'Get-Date');
+  f.input('#presetCommand', 'Write-Output windows');
+  f.$('[data-os="linux"]').click();
+  assert.equal(f.$('#presetCommand').value, 'printf linux');
+  f.$('[data-preset="browser"]').click();
+  f.input('#presetUrl', 'javascript:alert(1)');
+  assert.equal(f.$('#loadPresetBtn').disabled, true);
+  assert.equal(f.$('#presetError').hidden, false);
+  const editor = f.$('#script').value;
+  f.$('#loadPresetBtn').click(); assert.equal(f.$('#script').value, editor);
+  f.input('#presetUrl', 'https://example.com');
+  assert.equal(f.$('#loadPresetBtn').disabled, false);
+  assert.equal(f.$('#presetError').hidden, true);
+  f.offline(true); await f.refresh();
+  f.$('#loadPresetBtn').click();
+  assert.ok(f.$('#script').value.includes('STRING https://example.com/'));
+  assert.equal(f.$('#runBtn').disabled, true);
 });

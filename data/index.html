@@ -54,20 +54,50 @@ scan off</pre><p class="hint">Run <code>bluetoothctl</code> in a terminal first.
       </section>
 
       <section id="tab-payloads" class="panel" aria-labelledby="payloadTitle">
-        <div class="page-heading"><div><p class="eyebrow">WRITE &amp; RUN</p><h1 id="payloadTitle">A little script. A lot of control<span>.</span></h1><p class="subtitle">Build a sequence of keystrokes for your paired device.</p></div><span class="outline-tag">US KEYBOARD LAYOUT</span></div>
-        <div class="studio-layout">
-          <div class="card editor-card"><div class="editor-heading"><div><span class="file-dot"></span><label for="script">payload.ducky</label></div><span id="scriptSize" class="mono">0 / 4096 bytes</span></div>
-            <textarea id="script" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="editorHint" placeholder="REM Focus a text editor on your host&#10;STRING Hello from Mayavi"></textarea>
-            <div class="editor-footer"><span id="draftState">Stored on device</span><button id="saveBtn" class="ghost" disabled>Save script</button></div>
-            <div class="run-area"><div class="bar"><button id="runBtn" disabled>Run payload <span aria-hidden="true">↗</span></button><button id="stopPayloadBtn" class="danger" disabled>Stop payload</button><span class="meta" id="payloadMeta">Waiting for device</span></div><div class="progress" role="progressbar" aria-label="Payload progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="progBar"></i></div><p class="hint" id="editorHint">A 3-second countdown gives you time to focus the target window. Stop releases all keys.</p></div>
+        <div class="page-heading">
+          <div><p class="eyebrow">PAYLOAD STUDIO</p><h1 id="payloadTitle">The right script. For your OS<span>.</span></h1><p class="subtitle">Choose a host, customize a template, then review and run.</p></div>
+          <span class="outline-tag">16 LOCAL TEMPLATES</span>
+        </div>
+        <div class="os-picker" role="group" aria-label="Payload operating system">
+          <button class="os-choice" data-os="windows" aria-pressed="false"><span class="os-symbol" aria-hidden="true">⊞</span><span><b>Windows</b><small>Run dialog · PowerShell</small></span><span class="os-count">06</span></button>
+          <button class="os-choice selected" data-os="linux" aria-pressed="true"><span class="os-symbol" aria-hidden="true">&gt;_</span><span><b>Linux</b><small>Your desktop · Your shortcuts</small></span><span class="os-count">05</span></button>
+          <button class="os-choice" data-os="macos" aria-pressed="false"><span class="os-symbol" aria-hidden="true">⌘</span><span><b>macOS</b><small>Spotlight · Command shortcuts</small></span><span class="os-count">05</span></button>
+        </div>
+        <p id="osHint" class="os-hint"></p>
+        <div class="payload-workspace">
+          <div class="library-column">
+            <div class="section-heading"><h2 id="libraryTitle">Linux library</h2><span class="tiny-label">01 / CHOOSE</span></div>
+            <div id="presetLibrary" class="preset-library" aria-labelledby="libraryTitle"></div>
+            <details class="details-card syntax"><summary>Script reference</summary><dl><dt>STRING text</dt><dd>Type ASCII text using a US keyboard layout</dd><dt>DELAY 500</dt><dd>Wait 500 milliseconds</dd><dt>DEFAULTDELAY 30</dt><dd>Set the gap between typed characters</dd><dt>CTRL / ALT / SHIFT</dt><dd>Combine a modifier with a named key</dd><dt>CMD / SUPER / GUI</dt><dd>Mac Command / Linux Super / Windows key</dd><dt>REM</dt><dd>Add a comment</dd></dl></details>
           </div>
-          <div class="studio-side"><div class="card"><p class="eyebrow">START SOMEWHERE</p><h2>Quick presets</h2><p class="card-description">Load a template, then make it yours.</p>
-            <button id="textBtn" class="preset"><span class="preset-symbol">Aa</span><span><b>Just say hello</b><small>Any OS · type in the focused editor</small></span><span>↗</span></button>
-            <button id="linuxBtn" class="preset"><span class="preset-symbol">&gt;_</span><span><b>Linux terminal</b><small>Open a terminal and print a greeting</small></span><span>↗</span></button>
-            <label class="stacked-field small-field" for="terminalShortcut">Linux terminal shortcut<select id="terminalShortcut"><option value="CTRL ALT t">Ctrl + Alt + T</option><option value="SUPER ENTER">Super + Enter</option><option value="SUPER q">Super + Q</option><option value="none">Already open — no shortcut</option></select></label><p class="hint">Choose the shortcut configured on your Linux desktop. With “Already open”, focus an empty terminal prompt yourself.</p>
-            <button id="helloBtn" class="preset"><span class="preset-symbol">▤</span><span><b>Windows Notepad</b><small>Open Notepad and type a greeting</small></span><span>↗</span></button>
-            <button id="psBtn" class="ghost full-width">Custom PowerShell…</button>
-          </div><div class="card syntax"><p class="eyebrow">THE ESSENTIALS</p><h2>Script reference</h2><dl><dt>STRING</dt><dd>Type the text that follows</dd><dt>DELAY 500</dt><dd>Wait 500 milliseconds</dd><dt>ENTER</dt><dd>Press a named key</dd><dt>CTRL ALT t</dt><dd>Combine modifiers and a key</dd><dt>SUPER</dt><dd>Linux Super / Windows key</dd><dt>REM</dt><dd>Leave a comment</dd></dl><p class="hint">ASCII text, US layout. Desktop shortcuts vary; a focused-editor test works across Linux, Windows and macOS.</p></div></div>
+          <div class="compose-column">
+            <div class="card template-builder">
+              <div class="card-heading"><div><p class="eyebrow">02 / CUSTOMIZE &amp; PREVIEW</p><h2 id="presetTitle">Typing test</h2></div><span id="templateTarget" class="outline-tag">Linux</span></div>
+              <p id="presetRequirement" class="card-description"></p>
+              <div class="builder-fields">
+                <label id="messageField" class="stacked-field" for="presetMessage">Message<input id="presetMessage" value="Hello from Mayavi" maxlength="1000" autocomplete="off" spellcheck="false"></label>
+                <label id="urlField" class="stacked-field" for="presetUrl" hidden>Web address<input id="presetUrl" type="url" value="https://example.com" maxlength="1000" autocomplete="off" spellcheck="false"></label>
+                <label id="commandField" class="stacked-field" for="presetCommand" hidden><span id="commandLabel">Shell command</span><input id="presetCommand" class="mono" value="date" maxlength="2000" autocomplete="off" spellcheck="false"></label>
+                <label id="shortcutField" class="stacked-field" for="terminalShortcut" hidden>Linux terminal shortcut<select id="terminalShortcut"><option value="CTRL ALT t">Ctrl + Alt + T</option><option value="SUPER ENTER">Super + Enter</option><option value="SUPER q">Super + Q</option><option value="none">Already open — no shortcut</option></select></label>
+                <label id="delayField" class="stacked-field" for="launchDelay" hidden>App startup wait<select id="launchDelay"><option value="1500">1.5 seconds</option><option value="3000">3 seconds</option><option value="5000">5 seconds</option></select></label>
+              </div>
+              <details class="preview-details" open><summary>Generated script preview</summary><pre id="presetPreview" aria-label="Generated script"></pre></details>
+              <p id="presetError" class="hint validation-error" role="status" hidden></p>
+              <div class="builder-footer"><span class="hint">Loading a template never runs it.</span><button id="loadPresetBtn">Load into editor <span aria-hidden="true">↓</span></button></div>
+            </div>
+            <div class="section-heading editor-section-heading"><h2>Review your payload</h2><span class="tiny-label">03 / RUN</span></div>
+            <div class="card editor-card">
+              <div class="editor-heading"><div><span class="file-dot"></span><label for="script">payload.ducky</label> <span id="editorTarget" class="editor-target">Saved script</span></div><span id="scriptSize" class="mono">0 / 4096 bytes</span></div>
+              <textarea id="script" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="editorHint" placeholder="REM Focus a text editor on your host&#10;STRING Hello from Mayavi"></textarea>
+              <div class="editor-footer"><span id="draftState">Stored on device</span><button id="saveBtn" class="ghost" disabled>Save script</button></div>
+              <div class="run-area">
+                <div class="run-options"><label class="stacked-field" for="countdown">Time to focus your host<select id="countdown"><option value="3000">3-second countdown</option><option value="5000">5-second countdown</option><option value="10000">10-second countdown</option></select></label><p id="runHint" class="hint" role="status">Connect a Bluetooth host to run.</p></div>
+                <div class="bar"><button id="runBtn" disabled>Run payload <span aria-hidden="true">↗</span></button><button id="stopPayloadBtn" class="danger" disabled>Stop payload</button><span class="meta" id="payloadMeta">Waiting for device</span></div>
+                <div class="progress" role="progressbar" aria-label="Payload progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="progBar"></i></div>
+                <p class="hint" id="editorHint">Keystrokes go to the focused window on your paired host. Use ASCII text and a US keyboard layout. Stop releases all keys.</p>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -87,6 +117,7 @@ scan off</pre><p class="hint">Run <code>bluetoothctl</code> in a terminal first.
       <footer class="page-footer"><span>MAYAVI <span class="dim">/</span> DEVICE STUDIO</span><span>Local network. Direct control.</span></footer>
     </main>
   </div>
+  <script src="/presets.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>
